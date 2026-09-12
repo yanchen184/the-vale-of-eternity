@@ -2,12 +2,13 @@
  * HuntingPhaseUI Component
  * Shared hunting phase UI for both single-player and multiplayer games
  * Supports: Card selection, Artifact selection, Seven-League Boots selection
- * @version 1.1.0 - Changed cards to compact mode to match hand panel size
+ * @version 1.2.0 - Added PlayerMarker to draft card selection for better visibility
  */
-console.log('[components/game/HuntingPhaseUI.tsx] v1.1.0 loaded')
+console.log('[components/game/HuntingPhaseUI.tsx] v1.2.0 loaded')
 
 import { Card } from './Card'
 import { CompactArtifactSelector } from './CompactArtifactSelector'
+import { PlayerMarker } from './PlayerMarker'
 import { cn } from '@/lib/utils'
 import type { CardInstance } from '@/types/cards'
 import type { PlayerColor } from '@/types/player-color'
@@ -230,6 +231,23 @@ export function HuntingPhaseUI({
                     isConfirmed && 'border-slate-500'
                   )}
                 />
+
+                {/* Player Selection Marker - like artifact selection */}
+                {selectionInfo?.color && (
+                  <div
+                    className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none"
+                    data-testid={`card-marker-${card.instanceId}`}
+                  >
+                    <PlayerMarker
+                      color={selectionInfo.color}
+                      size="lg"
+                      showGlow={!isConfirmed}
+                      playerName={selectionInfo.playerName}
+                      isConfirmed={isConfirmed}
+                    />
+                  </div>
+                )}
+
                 {isConfirmed && (
                   <div className="absolute inset-0 bg-black/30 rounded-lg pointer-events-none" />
                 )}
