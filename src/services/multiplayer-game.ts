@@ -14,6 +14,8 @@ import { effectProcessor, EffectProcessor, type EffectContext } from './effect-p
 import { scoreCalculator, type ScoreBreakdown } from './score-calculator'
 import { type PlayerColor, getColorByIndex } from '@/types/player-color'
 import type { ScoreHistoryEntry } from '@/types/game'
+import { selectStonePayment, applyStonePayment } from '@/lib/stone-payment'
+import { drawCards, locationUpdatesForDraw, shouldEndGame } from './round-transition'
 
 // ============================================
 // CONSTANTS
@@ -77,6 +79,8 @@ export interface StonePool {
   EARTH: number
   WIND: number
 }
+
+const EMPTY_STONE_POOL: StonePool = { ONE: 0, THREE: 0, SIX: 0, WATER: 0, FIRE: 0, EARTH: 0, WIND: 0 }
 
 export interface PlayerState {
   playerId: string
@@ -387,6 +391,60 @@ export function getPlayerSelectionLimit(
   }
 
   return 1
+}
+
+type RoundTransitionGame = GameRoom & {
+  players?: Record<string, { score?: number }>
+  cards?: Record<string, CardInstanceData>
+}
+
+/**
+ * 在 transaction 內處理「全員結算完」：達結束條件就結束遊戲，否則進下一回合並補市場。
+ * 市場補到人數×2 張，牌庫不夠時洗回棄牌堆。
+ */
+function advanceToNextRoundOrEnd(game: RoundTransitionGame): void {
+  game.passedPlayerIds = []
+
+  if (shouldEndGame(game)) {
+    game.status = 'ENDED'
+    game.endedAt = Date.now()
+    console.log(`[MultiplayerGame] Game ended after round ${game.currentRound}`)
+    return
+  }
+
+  game.currentRound = (game.currentRound || 1) + 1
+  const startingPlayerIndex = (game.currentRound - 1) % game.playerIds.length
+  game.currentPlayerIndex = startingPlayerIndex
+
+  const previousDiscardIds = Array.isArray(game.discardIds) ? game.discardIds : []
+  const draw = drawCards(game.deckIds, previousDiscardIds, game.playerIds.length * 2)
+  game.deckIds = draw.deckIds
+  game.discardIds = draw.discardIds
+  game.marketIds = draw.drawn
+  for (const [id, location] of Object.entries(locationUpdatesForDraw(draw, previousDiscardIds))) {
+    const card = game.cards?.[id]
+    if (card) {
+      game.cards![id] = { ...card, location, ownerId: null, selectedBy: null, confirmedBy: null }
+    }
+  }
+
+  const marketEmpty = draw.drawn.length === 0
+  game.status = marketEmpty ? 'ACTION' : 'HUNTING'
+  game.huntingPhase = {
+    currentPlayerIndex: startingPlayerIndex,
+    startingPlayerIndex,
+    round: 1,
+    selections: {},
+    confirmedSelections: {},
+    isComplete: marketEmpty,
+  }
+  game.artifactSelectionPhase = game.isExpansionMode && !marketEmpty
+    ? { isComplete: false, currentPlayerIndex: startingPlayerIndex, startingPlayerIndex, selections: {} }
+    : null
+
+  console.log(
+    `[MultiplayerGame] Starting round ${game.currentRound} (starting player ${startingPlayerIndex}), market ${draw.drawn.length} cards${draw.reshuffled ? ', discard reshuffled into deck' : ''}`
+  )
 }
 
 // ============================================
@@ -936,21 +994,26 @@ export class MultiplayerGameService {
       throw new Error('Not your turn')
     }
 
-    // Calculate how many cards this player should select
-    const selectionLimit = getPlayerSelectionLimit(
-      currentPlayerIndex,
-      game.huntingPhase.round,
-      game.playerIds.length,
-      game.huntingPhase.startingPlayerIndex
-    )
-
-    // Find ALL cards selected by this player (not yet confirmed)
     const allCardsSnapshot = await get(ref(database, `games/${gameId}/cards`))
     if (!allCardsSnapshot.exists()) {
       throw new Error('No cards found')
     }
 
     const allCards = allCardsSnapshot.val() as Record<string, CardInstanceData>
+    const marketIds = Array.isArray(game.marketIds) ? game.marketIds : []
+    const availableBeforeConfirm = marketIds.filter(id => allCards[id] && !allCards[id].confirmedBy).length
+
+    // 市場剩的牌比應選張數少時，只能選到剩下的張數
+    const selectionLimit = Math.min(
+      getPlayerSelectionLimit(
+        currentPlayerIndex,
+        game.huntingPhase.round,
+        game.playerIds.length,
+        game.huntingPhase.startingPlayerIndex
+      ),
+      availableBeforeConfirm
+    )
+
     const selectedCards = Object.values(allCards).filter(
       card => card.selectedBy === playerId && !card.confirmedBy
     )
@@ -1025,14 +1088,8 @@ export class MultiplayerGameService {
       finalIsComplete = nextResult.isComplete
     }
 
-    // Check if hunting phase is complete (all rounds finished)
-    // finalIsComplete is true when getNextHuntingPlayer returns isComplete=true
-    const huntingComplete = finalIsComplete
-
-    // Count remaining unconfirmed cards in market
-    const unconfirmedMarketCards = Object.values(allCards).filter(
-      card => card.location === CardLocation.MARKET && !card.confirmedBy
-    )
+    const remainingAfterConfirm = availableBeforeConfirm - selectedCards.length
+    const huntingComplete = finalIsComplete || remainingAfterConfirm <= 0
 
     console.log('[MultiplayerGame] confirmCardSelection debug:', {
       playerId,
@@ -1040,7 +1097,7 @@ export class MultiplayerGameService {
       round: game.huntingPhase.round,
       selectionLimit,
       selectedCardsCount: selectedCards.length,
-      unconfirmedMarketCardsCount: unconfirmedMarketCards.length,
+      remainingAfterConfirm,
       huntingComplete,
       finalNextIndex,
       finalNextRound,
@@ -1048,7 +1105,7 @@ export class MultiplayerGameService {
     })
 
     // Check if we're transitioning from Round 1 to Round 2
-    const isTransitionToRound2 = game.huntingPhase.round === 1 && finalNextRound === 2
+    const isTransitionToRound2 = !huntingComplete && game.huntingPhase.round === 1 && finalNextRound === 2
 
     if (isTransitionToRound2) {
       // Refill market to playerCount × 2 cards before starting Round 2
@@ -1063,26 +1120,25 @@ export class MultiplayerGameService {
         deckSize: game.deckIds?.length || 0,
       })
 
-      if (cardsNeeded > 0 && game.deckIds && game.deckIds.length >= cardsNeeded) {
-        // Take cards from deck
-        const newCards = game.deckIds.slice(0, cardsNeeded)
-        const remainingDeck = game.deckIds.slice(cardsNeeded)
-
-        // Update card locations to MARKET
-        for (const cardId of newCards) {
-          await update(ref(database, `games/${gameId}/cards/${cardId}`), {
-            location: CardLocation.MARKET,
-          })
+      if (cardsNeeded > 0) {
+        const previousDiscardIds = Array.isArray(game.discardIds) ? game.discardIds : []
+        const draw = drawCards(game.deckIds, previousDiscardIds, cardsNeeded)
+        const updates: Record<string, unknown> = {
+          marketIds: [...marketIds, ...draw.drawn],
+          deckIds: draw.deckIds,
+          discardIds: draw.discardIds,
         }
+        for (const [id, location] of Object.entries(locationUpdatesForDraw(draw, previousDiscardIds))) {
+          updates[`cards/${id}/location`] = location
+          if (location === CardLocation.DECK) {
+            updates[`cards/${id}/ownerId`] = null
+            updates[`cards/${id}/selectedBy`] = null
+            updates[`cards/${id}/confirmedBy`] = null
+          }
+        }
+        await update(gameRef, updates)
 
-        // Update market and deck
-        const updatedMarketIds = [...(game.marketIds || []), ...newCards]
-        await update(gameRef, {
-          marketIds: updatedMarketIds,
-          deckIds: remainingDeck,
-        })
-
-        console.log(`[MultiplayerGame] Refilled market with ${cardsNeeded} cards for Round 2`)
+        console.log(`[MultiplayerGame] Refilled market with ${draw.drawn.length}/${cardsNeeded} cards for Round 2${draw.reshuffled ? ' (discard reshuffled)' : ''}`)
       }
     }
 
@@ -1223,7 +1279,8 @@ export class MultiplayerGameService {
       throw new Error('Player hand is not initialized')
     }
 
-    if (!player.hand.includes(cardInstanceId)) {
+    const currentHand = Array.isArray(player.hand) ? player.hand : []
+    if (!currentHand.includes(cardInstanceId)) {
       throw new Error('Card not in hand')
     }
 
@@ -1244,24 +1301,25 @@ export class MultiplayerGameService {
       throw new Error('Card not found')
     }
 
-    // Move card from hand to field (NO automatic payment - player pays manually)
-    // Ensure arrays exist
-    const currentHand = Array.isArray(player.hand) ? player.hand : []
+    const tamedCard: CardInstanceData = cardSnapshot.val()
+    const cardCost = tamedCard.cost ?? getBaseCardById(tamedCard.cardId)?.cost ?? 0
+    const currentStones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
+    const payment = selectStonePayment(currentStones, cardCost)
+    if (!payment) {
+      throw new Error(`石頭不足！召喚需要 ${cardCost} 點石頭`)
+    }
+
     const updatedHand = currentHand.filter(id => id !== cardInstanceId)
     const updatedField = [...currentField, cardInstanceId]
 
-    // Update player state (only move card, don't touch stones)
-    await update(ref(database, `games/${gameId}/players/${playerId}`), {
-      hand: updatedHand,
-      field: updatedField,
+    await update(ref(database, `games/${gameId}`), {
+      [`players/${playerId}/hand`]: updatedHand,
+      [`players/${playerId}/field`]: updatedField,
+      [`players/${playerId}/stones`]: applyStonePayment(currentStones, payment),
+      [`cards/${cardInstanceId}/location`]: CardLocation.FIELD,
     })
 
-    // Update card location
-    await update(ref(database, `games/${gameId}/cards/${cardInstanceId}`), {
-      location: CardLocation.FIELD,
-    })
-
-    console.log(`[MultiplayerGame] Player ${playerId} tamed card ${cardInstanceId} (manual payment)`)
+    console.log(`[MultiplayerGame] Player ${playerId} tamed card ${cardInstanceId}, paid`, payment)
 
     // Process ON_TAME effects (⚡)
     const allPlayersSnapshot = await get(ref(database, `games/${gameId}/players`))
@@ -2337,50 +2395,7 @@ export class MultiplayerGameService {
           shouldIdentifyResolutionCards = true  // Signal to identify cards after transaction
           console.log(`[MultiplayerGame] All players passed, moving to RESOLUTION phase - starting from player ${startingPlayerIndex} for game ${game.gameId}`)
         } else if (game.status === 'RESOLUTION') {
-          // All players finished RESOLUTION → Start next round
-          game.currentRound += 1
-          game.status = 'HUNTING'
-
-          // Rotate starting player: Round 1 → Player 0, Round 2 → Player 1, etc.
-          const startingPlayerIndex = (game.currentRound - 1) % game.playerIds.length
-          console.log(
-            `[MultiplayerGame] v1.1.19 Starting Round ${game.currentRound} - Starting player index: ${startingPlayerIndex}`
-          )
-          game.currentPlayerIndex = startingPlayerIndex
-          game.passedPlayerIds = []
-
-          // Reset market cards (draw new cards)
-          const marketSize = game.playerIds.length + 2
-          const newMarketCards: string[] = []
-          for (let i = 0; i < marketSize && game.deckIds.length > 0; i++) {
-            const cardId = game.deckIds.shift()
-            if (cardId) newMarketCards.push(cardId)
-          }
-          game.marketIds = newMarketCards
-
-          // Initialize hunting phase with rotated starting player
-          game.huntingPhase = {
-            currentPlayerIndex: startingPlayerIndex,
-            startingPlayerIndex: startingPlayerIndex,
-            round: 1,
-            selections: {},
-            confirmedSelections: {},
-            isComplete: false,
-          }
-
-          // Initialize artifact selection phase if expansion mode
-          if (game.isExpansionMode) {
-            game.artifactSelectionPhase = {
-              isComplete: false,
-              currentPlayerIndex: startingPlayerIndex,
-              startingPlayerIndex: startingPlayerIndex,
-              selections: {},
-            }
-          } else {
-            game.artifactSelectionPhase = null
-          }
-
-          console.log(`[MultiplayerGame] All players finished resolution, starting round ${game.currentRound} with player ${startingPlayerIndex}${game.isExpansionMode ? ' (artifact selection required)' : ''}`)
+          advanceToNextRoundOrEnd(game)
         }
       } else {
         // Move to next player
@@ -2479,7 +2494,7 @@ export class MultiplayerGameService {
       pendingCards[pid] = []
 
       // Check each card in player's field
-      for (const cardInstanceId of player.field) {
+      for (const cardInstanceId of player.field ?? []) {
         const cardRef = ref(database, `games/${gameId}/cards/${cardInstanceId}`)
         const cardSnapshot = await get(cardRef)
         if (!cardSnapshot.exists()) continue
@@ -2552,7 +2567,7 @@ export class MultiplayerGameService {
     const newPending: string[] = [...currentPending]
 
     // Check all cards in player's field for conditional effects that can now be activated
-    for (const cardInstanceId of player.field) {
+    for (const cardInstanceId of player.field ?? []) {
       // Skip if already pending or already processed
       if (currentPending.includes(cardInstanceId) || currentProcessed.includes(cardInstanceId)) {
         continue
@@ -2673,16 +2688,13 @@ export class MultiplayerGameService {
         }
         const player = playerSnapshot.val() as PlayerState
 
-        const cardIndex = player.field.indexOf(cardInstanceId)
-        if (cardIndex === -1) {
+        const field = player.field ?? []
+        if (!field.includes(cardInstanceId)) {
           throw new Error('Card not found on field')
         }
 
-        player.field.splice(cardIndex, 1)
-        player.hand.push(cardInstanceId)
-
-        updates[`games/${gameId}/players/${playerId}/field`] = player.field
-        updates[`games/${gameId}/players/${playerId}/hand`] = player.hand
+        updates[`games/${gameId}/players/${playerId}/field`] = field.filter(id => id !== cardInstanceId)
+        updates[`games/${gameId}/players/${playerId}/hand`] = [...(player.hand ?? []), cardInstanceId]
         updates[`games/${gameId}/cards/${cardInstanceId}/location`] = CardLocation.HAND
 
         console.log(`[MultiplayerGame] RECOVER_CARD: ${cardInstanceId} returned to hand for player ${playerId}`)
@@ -2908,56 +2920,7 @@ export class MultiplayerGameService {
 
       // Check if all players finished resolution
       if (game.passedPlayerIds.length === game.playerIds.length) {
-        // All players finished resolution → Start next round with HUNTING phase
-        game.currentRound = (game.currentRound || 1) + 1
-        game.status = 'HUNTING'
-
-        // Rotate starting player: Round 1 → Player 0, Round 2 → Player 1, etc.
-        const startingPlayerIndex = (game.currentRound - 1) % game.playerIds.length
-        game.currentPlayerIndex = startingPlayerIndex
-        game.passedPlayerIds = []
-
-        // Deal new cards to market (playerCount × 2)
-        if (!Array.isArray(game.deckIds)) {
-          game.deckIds = []
-        }
-        if (!Array.isArray(game.marketIds)) {
-          game.marketIds = []
-        }
-
-        const marketSize = game.playerIds.length * 2
-        const newMarketCards: string[] = []
-        for (let i = 0; i < marketSize && game.deckIds.length > 0; i++) {
-          const cardId = game.deckIds.shift()
-          if (cardId) newMarketCards.push(cardId)
-        }
-        game.marketIds = newMarketCards
-
-        // Initialize hunting phase with rotated starting player
-        game.huntingPhase = {
-          currentPlayerIndex: startingPlayerIndex,
-          startingPlayerIndex: startingPlayerIndex,
-          round: 1,
-          selections: {},
-          confirmedSelections: {},
-          isComplete: false,
-        }
-
-        // Initialize artifact selection phase if expansion mode
-        if (game.isExpansionMode) {
-          game.artifactSelectionPhase = {
-            isComplete: false,
-            currentPlayerIndex: startingPlayerIndex,
-            startingPlayerIndex: startingPlayerIndex,
-            selections: {},
-          }
-        } else {
-          game.artifactSelectionPhase = null
-        }
-
-        console.log(
-          `[MultiplayerGame] All players finished resolution, starting round ${game.currentRound} with HUNTING phase (starting player: ${startingPlayerIndex}), dealt ${newMarketCards.length} cards to market${game.isExpansionMode ? ' (artifact selection required)' : ''}`
-        )
+        advanceToNextRoundOrEnd(game)
       } else {
         // Move to next player for resolution
         game.currentPlayerIndex = (currentPlayerIndex + 1) % game.playerIds.length

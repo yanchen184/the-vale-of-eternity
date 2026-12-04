@@ -33,14 +33,14 @@
 - **WHEN** 玩家輸入名字並創建
 - **THEN** 顯示房間已創建，但停在首頁
 
-### Requirement: 缺口：空場地顯示程式錯誤
+### Requirement: 空場地結束回合
 
-有玩家場上沒牌時，最後一人結束回合後畫面目前 SHALL 顯示程式錯誤。
+有玩家場上沒牌時，最後一人結束回合後 SHALL 正常進入結算。
 
 #### Scenario: 單人不召喚就結束（UI-4）
 
-- **WHEN** 玩家結束回合
-- **THEN** 看到 `player.field is not iterable`
+- **WHEN** 玩家結束回合，再按「回合結束」
+- **THEN** 顯示結算中、沒有程式錯誤，之後進入第 2 回合
 
 ### Requirement: 缺口：完成結算按鈕被遮住
 
@@ -58,7 +58,7 @@
 | 單人入口 | UI-1 | `tests/emulator/current-state.ui.ts` | UI-1 單人：從首頁進入，建立一人房間並進入選牌 | 已驗 |
 | 兩人第一回合 | UI-2 | `tests/emulator/current-state.ui.ts` | UI-2 兩人：建房、選牌、賣牌、召喚、結算，進入第 2 回合（視窗 2560×1440） | 已驗 |
 | 缺口：首頁創建遊戲進不了房間 | UI-3 | `tests/emulator/current-state.ui.ts` | UI-3 缺口：首頁「創建遊戲」建房後回到首頁，進不了房間 | 已驗 |
-| 缺口：空場地顯示程式錯誤 | UI-4 | `tests/emulator/current-state.ui.ts` | UI-4 缺口：有玩家場上沒牌時，最後一人結束回合會看到程式錯誤 | 已驗 |
+| 空場地結束回合 | UI-4 | `tests/emulator/current-state.ui.ts` | UI-4 場上沒牌時結束回合，正常進結算再進第 2 回合 | 已驗 |
 | 缺口：完成結算按鈕被遮住 | UI-5 | `tests/emulator/current-state.ui.ts` | UI-5 缺口：1440×900 與 1920×1080 點不到「完成結算」，只能按頂端「回合結束」 | 已驗 |
 
 - 手機尺寸、斷線重連、3 人與 4 人的畫面流程未測。

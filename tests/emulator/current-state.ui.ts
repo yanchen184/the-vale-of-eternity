@@ -141,7 +141,7 @@ test('UI-3 缺口：首頁「創建遊戲」建房後回到首頁，進不了房
   await page.context().close()
 })
 
-test('UI-4 缺口：有玩家場上沒牌時，最後一人結束回合會看到程式錯誤', async ({ browser }) => {
+test('UI-4 場上沒牌時結束回合，正常進結算再進第 2 回合', async ({ browser }) => {
   const page = await openPlayer(browser)
   await page.goto('play')
   await page.getByTestId('player-name-input').fill('甲')
@@ -153,7 +153,10 @@ test('UI-4 缺口：有玩家場上沒牌時，最後一人結束回合會看到
   }
   await page.getByRole('button', { name: /確認選擇/ }).click()
   await page.getByTitle('結束你的回合').click()
-  await expect(page.getByText('player.field is not iterable')).toBeVisible()
+  await expect(page.getByText('結算中').first()).toBeVisible()
+  await expect(page.getByText('not iterable')).toHaveCount(0)
   await shot(page, 'empty-field')
+  await page.getByTitle('結束你的回合').click()
+  await expect(page.getByText('第 2 回合').first()).toBeVisible()
   await page.context().close()
 })

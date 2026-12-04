@@ -2,6 +2,7 @@
  * 多人服務的現況測試，對應 openspec/specs 的條件編號。
  * 標「缺口」的測試斷言目前的錯誤行為；修好後要連同規格一起改。
  */
+import type { GameRoom } from '@/services/multiplayer-game'
 import { describe, expect, it } from 'vitest'
 import { BASE_CARDS } from '@/data/cards/base-cards'
 import { multiplayerGameService as service } from '@/services/multiplayer-game'
@@ -96,18 +97,42 @@ describe('行動', () => {
     const [first, second] = (await readPlayer(gameId, 'p0')).currentDrawnCards!
     await service.moveCurrentDrawnCardToHand(gameId, 'p0', first)
     await service.moveCurrentDrawnCardToHand(gameId, 'p0', second)
+    await arrange(gameId, { 'players/p0/stones/SIX': 4 })
     await service.tameCard(gameId, 'p0', first)
     await expect(service.tameCard(gameId, 'p0', second)).rejects.toThrow('場地已滿')
   })
 
-  it('ACT-3 缺口：沒有石頭也能召喚有費用的牌', async () => {
+  it('ACT-3 召喚要付卡片費用的石頭；石頭不夠就拒絕且不動任何狀態', async () => {
     const gameId = await startRoom(2)
     await finishHunting(gameId)
     const card = await instanceOf(gameId, 'D002')
-    await arrange(gameId, { 'players/p0/hand': [card], [`cards/${card}/ownerId`]: 'p0', [`cards/${card}/acquiredInRound`]: 1 })
-    expect(BASE_CARDS.find(c => c.id === 'D002')!.cost).toBeGreaterThan(0)
+    const cost = BASE_CARDS.find(c => c.id === 'D002')!.cost
+    expect(cost).toBeGreaterThan(1)
+    await arrange(gameId, {
+      'players/p0/hand': [card],
+      'players/p0/stones/ONE': cost - 1,
+      [`cards/${card}/ownerId`]: 'p0',
+      [`cards/${card}/acquiredInRound`]: 1,
+    })
+    await expect(service.tameCard(gameId, 'p0', card)).rejects.toThrow('石頭不足')
+    const refused = await readPlayer(gameId, 'p0')
+    expect([refused.hand, refused.field, refused.stones.ONE]).toEqual([[card], undefined, cost - 1])
+
+    await arrange(gameId, { 'players/p0/stones/ONE': 1, 'players/p0/stones/SIX': 2 })
     await service.tameCard(gameId, 'p0', card)
-    expect((await readPlayer(gameId, 'p0')).field).toEqual([card])
+    const paid = await readPlayer(gameId, 'p0')
+    expect(paid.field).toEqual([card])
+    expect(paid.stones).toMatchObject({ ONE: 1, SIX: 1 })
+  })
+
+  it('ACT-3b 付款湊不剛好時溢付最少，不找零', async () => {
+    const gameId = await startRoom(2)
+    await finishHunting(gameId)
+    const card = await instanceOf(gameId, 'D002')
+    await arrange(gameId, { 'players/p0/hand': [card], 'players/p0/stones/THREE': 1, 'players/p0/stones/SIX': 1 })
+    await service.tameCard(gameId, 'p0', card)
+    expect(BASE_CARDS.find(c => c.id === 'D002')!.cost).toBe(5)
+    expect((await readPlayer(gameId, 'p0')).stones).toMatchObject({ THREE: 1, SIX: 0 })
   })
 
   it('ACT-4 缺口：任何人隨時能拿石頭，且可超過 4 顆', async () => {
@@ -163,23 +188,28 @@ describe('結算與回合', () => {
     await service.finishResolution(gameId, 'p0')
   })
 
-  it('RES-2 缺口：任一玩家場上沒牌，所有人的結算效果都不會列出', async () => {
+  it('RES-2 有玩家場上沒牌時，其他人的結算效果照常列出', async () => {
     const gameId = await startRoom(2)
     await finishHunting(gameId)
-    await arrange(gameId, { 'players/p0/field': [await instanceOf(gameId, 'F006')] })
+    const card = await instanceOf(gameId, 'F006')
+    await arrange(gameId, { 'players/p0/field': [card] })
     await service.passTurn(gameId, 'p0')
-    await expect(service.passTurn(gameId, 'p1')).rejects.toThrow('not iterable')
+    await service.passTurn(gameId, 'p1')
     const game = await readGame(gameId)
     expect(game.status).toBe('RESOLUTION')
-    expect(game.resolutionState).toBeUndefined()
+    expect(game.resolutionState?.pendingCards?.p0).toEqual([card])
+    await service.processResolutionCard(gameId, 'p0', card, true)
     await service.finishResolution(gameId, 'p0')
+    await service.finishResolution(gameId, 'p1')
+    expect((await readGame(gameId)).status).toBe('HUNTING')
   })
 
-  it('RES-3 缺口：場上有小惡魔 F002 且手牌為空時，無法結束結算', async () => {
+  it('RES-3 手牌為空時發動小惡魔 F002，牌回到手牌並能結束結算', async () => {
     const { gameId, card } = await reachResolution('F002', 'E001')
-    await expect(service.processResolutionCard(gameId, 'p0', card, true)).rejects.toThrow()
-    await service.processResolutionCard(gameId, 'p0', card, false)
-    await expect(service.finishResolution(gameId, 'p0')).rejects.toThrow('待處理')
+    await service.processResolutionCard(gameId, 'p0', card, true)
+    const player = await readPlayer(gameId, 'p0')
+    expect([player.hand, player.field ?? []]).toEqual([[card], []])
+    await service.finishResolution(gameId, 'p0')
   })
 
   it('RES-4 缺口：結算時按「回合結束」（passTurn）可略過待處理的牌直接進下一回合', async () => {
@@ -191,14 +221,16 @@ describe('結算與回合', () => {
     expect([game.status, game.currentRound]).toEqual(['HUNTING', 2])
   })
 
-  it('RES-5 缺口：4 人局用「回合結束」結束結算，下回合先翻 6 張，第二輪選牌前才補到 8 張', async () => {
-    const gameId = await startRoom(4)
-    await arrange(gameId, { status: 'RESOLUTION', passedPlayerIds: null, currentPlayerIndex: 0 })
-    for (const id of ['p0', 'p1', 'p2', 'p3']) await service.passTurn(gameId, id)
-    expect((await readGame(gameId)).marketIds).toHaveLength(6)
-    await finishHunting(gameId)
-    const game = await readGame(gameId)
-    expect([game.status, game.deckIds.length]).toEqual(['ACTION', 54])
+  it('RES-5 用「回合結束」或「結束結算」進下一回合，市場都補到人數×2 張', async () => {
+    for (const advance of ['passTurn', 'finishResolution'] as const) {
+      const gameId = await startRoom(4)
+      await arrange(gameId, { status: 'RESOLUTION', passedPlayerIds: null, currentPlayerIndex: 0 })
+      for (const id of ['p0', 'p1', 'p2', 'p3']) await service[advance](gameId, id)
+      expect((await readGame(gameId)).marketIds).toHaveLength(8)
+      await finishHunting(gameId)
+      const game = await readGame(gameId)
+      expect([advance, game.status, game.deckIds.length]).toEqual([advance, 'ACTION', 54])
+    }
   })
 
   it('ROUND-1 全員結束後進下一回合，先手往下一位', async () => {
@@ -209,36 +241,70 @@ describe('結算與回合', () => {
     expect([game.status, game.currentRound, game.huntingPhase?.startingPlayerIndex]).toEqual(['HUNTING', 2, 1])
   })
 
-  it('ROUND-2 缺口：第 10 回合且超過 60 分仍會進第 11 回合', async () => {
+  it.each([
+    ['finishResolution', 10, 5, 'ENDED', 10],
+    ['passTurn', 10, 5, 'ENDED', 10],
+    ['finishResolution', 4, 60, 'ENDED', 4],
+    ['passTurn', 4, 60, 'ENDED', 4],
+    ['finishResolution', 9, 59, 'HUNTING', 10],
+  ] as const)('ROUND-2 %s：第 %i 回合、最高 %i 分 → %s', async (advance, round, score, status, endRound) => {
     const { gameId } = await reachResolution('E001', 'E003')
-    await arrange(gameId, { currentRound: 10, 'players/p0/score': 99 })
-    await service.finishResolution(gameId, 'p0')
-    await service.finishResolution(gameId, 'p1')
+    await arrange(gameId, { currentRound: round, 'players/p0/score': score, 'players/p1/score': 2 })
+    await service[advance](gameId, 'p0')
+    await service[advance](gameId, 'p1')
     const game = await readGame(gameId)
-    expect([game.status, game.currentRound]).toEqual(['HUNTING', 11])
+    expect([game.status, game.currentRound]).toEqual([status, endRound])
+    if (status === 'ENDED') expect(game.endedAt).toEqual(expect.any(Number))
   })
 
-  it('ROUND-3 缺口：4 人局第 9 回合市場只剩 6 張，第 10 回合沒有牌', async () => {
-    const gameId = await startRoom(4)
-    const sizes: number[] = [(await readGame(gameId)).marketIds.length]
-    for (let round = 1; round < 10; round++) {
-      await arrange(gameId, { status: 'RESOLUTION', passedPlayerIds: null, currentPlayerIndex: 0 })
-      for (const id of ['p0', 'p1', 'p2', 'p3']) await service.finishResolution(gameId, id)
-      sizes.push((await readGame(gameId)).marketIds?.length ?? 0)
-    }
-    expect(sizes).toEqual([8, 8, 8, 8, 8, 8, 8, 8, 6, 0])
+  it('ROUND-2b 擴充模式 80 分才結束', async () => {
+    const gameId = await startRoom(2, true)
+    await arrange(gameId, { status: 'RESOLUTION', passedPlayerIds: null, currentPlayerIndex: 0, currentRound: 3, 'players/p0/score': 79 })
+    for (const id of ['p0', 'p1']) await service.finishResolution(gameId, id)
+    expect((await readGame(gameId)).status).toBe('HUNTING')
+    await arrange(gameId, { status: 'RESOLUTION', passedPlayerIds: null, currentPlayerIndex: 0, 'players/p0/score': 80 })
+    for (const id of ['p0', 'p1']) await service.finishResolution(gameId, id)
+    expect((await readGame(gameId)).status).toBe('ENDED')
   })
 
-  it('ROUND-4 缺口：4 人局第 9 回合牌不夠選，選牌卡住', async () => {
+  it('ROUND-3 牌庫不夠時把棄牌堆洗回牌庫，市場仍補到 8 張', async () => {
     const gameId = await startRoom(4)
-    for (let round = 1; round < 9; round++) {
-      await arrange(gameId, { status: 'RESOLUTION', passedPlayerIds: null, currentPlayerIndex: 0 })
-      for (const id of ['p0', 'p1', 'p2', 'p3']) await service.finishResolution(gameId, id)
-    }
-    await expect(finishHunting(gameId)).rejects.toThrow('Card not in market')
     const game = await readGame(gameId)
-    expect([game.status, game.currentRound, game.deckIds]).toEqual(['HUNTING', 9, undefined])
+    const deck = game.deckIds
+    await arrange(gameId, {
+      status: 'RESOLUTION', passedPlayerIds: null, currentPlayerIndex: 0,
+      deckIds: deck.slice(0, 3), discardIds: deck.slice(3, 13),
+      ...Object.fromEntries(deck.slice(3, 13).map(id => [`cards/${id}/location`, 'DISCARD'])),
+    })
+    for (const id of ['p0', 'p1', 'p2', 'p3']) await service.finishResolution(gameId, id)
+    const next = (await readGame(gameId)) as GameRoom & { cards: Record<string, { location: string }> }
+    expect(next.marketIds).toHaveLength(8)
+    expect(next.marketIds.slice(0, 3)).toEqual(deck.slice(0, 3))
+    expect(next.deckIds).toHaveLength(5)
+    expect(next.discardIds ?? []).toEqual([])
+    expect(next.marketIds.every(id => next.cards[id].location === 'MARKET')).toBe(true)
+    expect(next.deckIds.every(id => next.cards[id].location === 'DECK')).toBe(true)
   })
+
+  it('ROUND-4 牌庫與棄牌堆都不夠時，選完剩下的牌就結束選牌', async () => {
+    const gameId = await startRoom(4)
+    const { deckIds } = await readGame(gameId)
+    await arrange(gameId, { status: 'RESOLUTION', passedPlayerIds: null, currentPlayerIndex: 0, deckIds: deckIds.slice(0, 6), discardIds: null })
+    for (const id of ['p0', 'p1', 'p2', 'p3']) await service.finishResolution(gameId, id)
+    expect((await readGame(gameId)).marketIds).toHaveLength(6)
+    expect(await finishHunting(gameId)).toEqual(['p1×1', 'p2×1', 'p3×1', 'p0×2', 'p3×1'])
+    const game = await readGame(gameId)
+    expect([game.status, game.currentRound, game.marketIds ?? []]).toEqual(['ACTION', 2, []])
+  })
+
+  it('ROUND-4b 牌庫與棄牌堆都空時，直接進行動階段', async () => {
+    const gameId = await startRoom(4)
+    await arrange(gameId, { status: 'RESOLUTION', passedPlayerIds: null, currentPlayerIndex: 0, deckIds: null, discardIds: null })
+    for (const id of ['p0', 'p1', 'p2', 'p3']) await service.finishResolution(gameId, id)
+    const game = await readGame(gameId)
+    expect([game.status, game.currentRound, game.currentPlayerIndex]).toEqual(['ACTION', 2, 1])
+  })
+
 })
 
 describe('計分', () => {

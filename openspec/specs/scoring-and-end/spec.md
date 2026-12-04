@@ -6,14 +6,29 @@
 
 ## Requirements
 
-### Requirement: 缺口：沒有自動結束
+### Requirement: 自動結束
 
-系統目前 SHALL 不因分數達 60 或第 10 回合結束而結束遊戲；原版兩者皆會結束。
+全員完成結算時，若已是第 10 回合，或任一玩家分數達 60（擴充模式 80），系統 SHALL 把狀態設為已結束並記錄結束時間，不再進下一回合。「回合結束」與「完成結算」兩條路徑 SHALL 結果相同。
 
-#### Scenario: 第 10 回合且 99 分（ROUND-2）
+#### Scenario: 第 10 回合（ROUND-2）
 
-- **WHEN** 全員完成結算
-- **THEN** 進入第 11 回合
+- **WHEN** 第 10 回合全員完成結算，最高 5 分
+- **THEN** 狀態為已結束，回合仍為 10
+
+#### Scenario: 60 分（ROUND-2）
+
+- **WHEN** 第 4 回合全員完成結算，有人 60 分
+- **THEN** 狀態為已結束
+
+#### Scenario: 未達條件（ROUND-2）
+
+- **WHEN** 第 9 回合全員完成結算，最高 59 分
+- **THEN** 進入第 10 回合選牌
+
+#### Scenario: 擴充模式（ROUND-2b）
+
+- **WHEN** 擴充模式最高 79 分與 80 分
+- **THEN** 79 分繼續，80 分結束
 
 ### Requirement: 缺口：最終分數覆蓋計分軌
 
@@ -33,23 +48,26 @@
 - **WHEN** 執行最終計分
 - **THEN** 呼叫端收到錯誤
 
-### Requirement: 缺口：沒有結束入口
+### Requirement: 結束後進入最終計分
 
-多人遊戲頁目前 SHALL 不呼叫 `endGame`，因此玩家無法從畫面進入結算視窗。
+多人遊戲頁在狀態變為已結束時 SHALL 呼叫最終計分，因此會套用上面兩項計分缺口。
 
-#### Scenario: 尋找結束操作
+#### Scenario: 遊戲自動結束
 
-- **WHEN** 玩家在多人遊戲頁進行遊戲
-- **THEN** 沒有操作會把狀態改為已結束
+- **WHEN** 狀態變為已結束
+- **THEN** 頁面呼叫 `calculateFinalScores`
 
 ## Evidence and limits
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
 |---|---|---|---|---|
-| 缺口：沒有自動結束 | ROUND-2 | `tests/emulator/current-state.test.ts` | ROUND-2 缺口：第 10 回合且超過 60 分仍會進第 11 回合 | 已驗 |
+| 自動結束 | ROUND-2 | `tests/emulator/current-state.test.ts` | ROUND-2 %s：第 %i 回合、最高 %i 分 → %s | 已驗 |
+| 自動結束 | ROUND-2b | `tests/emulator/current-state.test.ts` | ROUND-2b 擴充模式 80 分才結束 | 已驗 |
+| 自動結束 | FULL-1 | `tests/emulator/full-game.test.ts` | FULL-1 打滿 10 回合後結束，牌數守恆，召喚有扣石頭 | 已驗 |
+| 自動結束 | — | `src/services/__tests__/round-transition.test.ts` | shouldEndGame | 已驗 |
 | 缺口：最終分數覆蓋計分軌 | SCORE-1 | `tests/emulator/current-state.test.ts` | SCORE-1 缺口：最終分數不含計分軌分數，並覆蓋它 | 已驗 |
 | 缺口：空場地無法計分 | SCORE-2 | `tests/emulator/current-state.test.ts` | SCORE-2 缺口：有人場上沒牌時，最終計分失敗 | 已驗 |
-| 缺口：沒有結束入口 | — | — | — | 無自動測試，依據見下 |
+| 結束後進入最終計分 | — | — | — | 無自動測試，依據見下 |
 
-- 沒有結束入口由全文搜尋 `endGame` 的呼叫處得出。
+- 結束後呼叫最終計分由閱讀 `src/pages/MultiplayerGame.tsx` 得出；畫面上的結算視窗未測。
 - 同分時的名次判定未測。
