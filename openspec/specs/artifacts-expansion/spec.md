@@ -62,4 +62,4 @@
 | 缺口：賢者之石卡住選擇 | ART-4 | `tests/emulator/current-state.test.ts` | ART-4 缺口：庇護所沒有牌時選賢者之石，選擇流程無法往下 | 已驗 |
 
 - 行動型神器只有 `incense_burner`、`monkey_king_staff`、`book_of_thoth` 有處理程式；由讀碼得出，效果未測。
-- 80 分結束門檻由 ROUND-2b 驗證；擴充模式的完整一局與額外區域未測。
+- 80 分結束門檻由 ROUND-2b 驗證；擴充模式從畫面打完一局由 `table-experience` 的 EXP-1 驗證（固定打法，未涵蓋各神器效果）；額外區域未測。

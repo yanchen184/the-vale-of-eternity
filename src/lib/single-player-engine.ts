@@ -326,16 +326,16 @@ export class SinglePlayerEngine {
   initGame(
     playerName: string,
     _expansionMode: boolean = false,
-    forceTestCardsInMarket: boolean = true  // Default to true for testing
+    forceTestCardsInMarket: boolean = false
   ): SinglePlayerGameState {
     // Build deck from all 70 base cards
     const allCards = getAllBaseCards()
-    let deck = shuffleArray(
+    const deck = shuffleArray(
       allCards.map((template, index) => createCardInstance(template, index))
     )
 
     // [TEST] Force Imp (F002) into initial hand for testing resolution phase
-    let hand: CardInstance[] = []
+    const hand: CardInstance[] = []
     if (forceTestCardsInMarket) {
       const impIndex = deck.findIndex(card => card.cardId === 'F002')
       if (impIndex !== -1) {
@@ -1101,7 +1101,7 @@ export class SinglePlayerEngine {
     // Handle drawn cards from effects
     let newHand = from === 'HAND' ? newSourceArray : this.state.player.hand
     let newDeck = this.state.deck
-    let newDiscardPile = this.state.discardPile
+    const newDiscardPile = this.state.discardPile
 
     if (effectResult.cardsDrawn && effectResult.cardsDrawn.length > 0) {
       newHand = [...newHand, ...effectResult.cardsDrawn]
@@ -1209,7 +1209,7 @@ export class SinglePlayerEngine {
     const cardAlreadyInHand = this.state.player.hand.some(c => c.instanceId === cardInstanceId)
 
     let newHand = this.state.player.hand
-    let newDeck = this.state.deck
+    const newDeck = this.state.deck
 
     if (!cardAlreadyInHand) {
       // Initial card selection: card not in hand yet, need to add it
@@ -3078,7 +3078,6 @@ export class SinglePlayerEngine {
    * @private Reserved for future payment selection feature
    */
   // @ts-expect-error - Reserved for future use
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   private getPaymentCombinations(amount: number): StonePaymentOption[] {
     if (!this.state) return []
 

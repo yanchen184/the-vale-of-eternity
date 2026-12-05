@@ -34,6 +34,7 @@ export const DRAGON_CARDS: readonly CardTemplate[] = [
         type: EffectType.FREE_SUMMON,
         trigger: EffectTrigger.ON_TAME,
         targetElement: Element.DRAGON,
+        discard: 'SELF',
         description: 'Discard this card and summon a Dragon card for free.',
         descriptionTw: '棄掉此卡，免費召喚 1 張龍卡。',
       },

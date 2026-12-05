@@ -7,8 +7,8 @@ import { StoneType } from '@/types/cards'
 import { arrange, finishHunting, instanceOf, readGame, readPlayer, startRoom } from './helpers'
 
 /** p0 行動中、回合 3，場上放 fieldIds，手牌放 handCardId，石頭照 stones。 */
-async function arrangeSummon(fieldCardIds: string[], handCardId: string, stones: Record<string, number>) {
-  const gameId = await startRoom(2)
+async function arrangeSummon(fieldCardIds: string[], handCardId: string, stones: Record<string, number>, players = 2) {
+  const gameId = await startRoom(players)
   await finishHunting(gameId)
   const field = await Promise.all(fieldCardIds.map(id => instanceOf(gameId, id)))
   const card = await instanceOf(gameId, handCardId)
@@ -32,6 +32,19 @@ describe('降費', () => {
     ['COST-4 飛馬與駿鷹疊加，A003 費用 3 → 0', ['A002', 'A006'], 'A003', { ONE: 1 }, { ONE: 1 }],
   ])('%s', async (_name, field, handCard, stones, after) => {
     const { gameId, card } = await arrangeSummon(field as string[], handCard as string, stones)
+    await service.tameCard(gameId, 'p0', card)
+    const player = await readPlayer(gameId, 'p0')
+    expect(player.field).toContain(card)
+    expect(player.stones).toMatchObject(after)
+  })
+
+  it.each([
+    ['COST-5 貝爾芬格 DLC_F006 在場時火屬性固定付 1：0 費的赫斯提亞 F001 也付 1', 'F001', { ONE: 1 }, { ONE: 0 }],
+    ['COST-6 貝爾芬格與飛馬同在場，伊夫利特 F007 仍付 1，不再 -1', 'F007', { ONE: 2 }, { ONE: 1 }],
+    ['COST-7 貝爾芬格不影響非火屬性：D002 費用 5，飛馬 -1 → 4', 'D002', { ONE: 4 }, { ONE: 0 }],
+  ])('%s', async (_name, handCard, stones, after) => {
+    const { gameId, card } = await arrangeSummon(['A001', 'A002'], handCard, stones)
+    await arrange(gameId, { [`cards/${await instanceOf(gameId, 'A001')}/cardId`]: 'DLC_F006' })
     await service.tameCard(gameId, 'p0', card)
     const player = await readPlayer(gameId, 'p0')
     expect(player.field).toContain(card)
@@ -63,6 +76,95 @@ describe('撤銷召喚', () => {
   })
 })
 
+/** arrangeSummon 之後，再把 extraCardIds 加進 p0 手牌，回傳全部手牌的 instanceId（依參數順序）。 */
+async function withHand(gameId: string, card: string, extraCardIds: string[]) {
+  const extras = await Promise.all(extraCardIds.map(id => instanceOf(gameId, id)))
+  await arrange(gameId, {
+    'players/p0/hand': [card, ...extras],
+    ...Object.fromEntries(extras.map(id => [`cards/${id}/ownerId`, 'p0'])),
+  })
+  return extras
+}
+
+interface CardRow {
+  location?: string
+  summonPayment?: { stones?: Record<string, number> }
+}
+
+async function readCards(gameId: string) {
+  const game = (await readGame(gameId)) as unknown as { cards: Record<string, CardRow>; discardIds?: string[] }
+  return { cards: game.cards, discardIds: game.discardIds ?? [] }
+}
+
+describe('免費召喚', () => {
+  it('FREE-1 龍蛋 D001：棄掉龍蛋，免費召喚手牌的龍卡 D002，不付石頭', async () => {
+    const { gameId, card: egg } = await arrangeSummon([], 'D001', {})
+    const [dragon, fire] = await withHand(gameId, egg, ['D002', 'F001'])
+
+    await service.tameCard(gameId, 'p0', egg, { targetId: dragon })
+
+    const player = await readPlayer(gameId, 'p0')
+    expect(player.field).toEqual([dragon])
+    expect(player.hand).toEqual([fire])
+    expect(player.stones).toMatchObject({ ONE: 0, THREE: 0, SIX: 0 })
+    const { cards, discardIds } = await readCards(gameId)
+    expect(discardIds).toContain(egg)
+    expect([cards[egg].location, cards[dragon].location]).toEqual(['DISCARD', 'FIELD'])
+  })
+
+  it('FREE-2 龍蛋 D001 手牌沒有龍卡：基本版龍蛋照常上場；擴充版不能召喚', async () => {
+    const base = await arrangeSummon([], 'D001', {})
+    await withHand(base.gameId, base.card, ['F001'])
+    await service.tameCard(base.gameId, 'p0', base.card)
+    expect((await readPlayer(base.gameId, 'p0')).field).toEqual([base.card])
+
+    const expansion = await arrangeSummon([], 'D001', {})
+    await withHand(expansion.gameId, expansion.card, ['F001'])
+    await arrange(expansion.gameId, { isExpansionMode: true })
+    await expect(service.tameCard(expansion.gameId, 'p0', expansion.card)).rejects.toThrow('不能召喚這張牌')
+    expect((await readPlayer(expansion.gameId, 'p0')).hand).toContain(expansion.card)
+  })
+
+  it('FREE-3 幼年森靈 E001：棄 1 張手牌，免費召喚另 1 張；沒選擇時拒絕且不改狀態', async () => {
+    const { gameId, card: spirit } = await arrangeSummon([], 'E001', {})
+    const [dragon, fire, wind] = await withHand(gameId, spirit, ['D002', 'F001', 'A002'])
+
+    await expect(service.tameCard(gameId, 'p0', spirit)).rejects.toThrow('必須選擇')
+    expect((await readPlayer(gameId, 'p0')).hand).toEqual([spirit, dragon, fire, wind])
+
+    await service.tameCard(gameId, 'p0', spirit, { targetId: dragon, discardId: fire })
+    const player = await readPlayer(gameId, 'p0')
+    expect(player.field).toEqual([spirit, dragon])
+    expect(player.hand).toEqual([wind])
+    const { cards, discardIds } = await readCards(gameId)
+    expect(discardIds).toContain(fire)
+    expect(cards[fire].location).toBe('DISCARD')
+  })
+
+  it('FREE-4 幼年森靈 E001 免費召喚龍蛋 D001，龍蛋接著免費召喚龍卡', async () => {
+    const { gameId, card: spirit } = await arrangeSummon([], 'E001', {})
+    const [egg, dragon, fire] = await withHand(gameId, spirit, ['D001', 'D002', 'F001'])
+
+    await service.tameCard(gameId, 'p0', spirit, { targetId: egg, discardId: fire, then: { targetId: dragon } })
+
+    const player = await readPlayer(gameId, 'p0')
+    expect(player.field).toEqual([spirit, dragon])
+    expect(player.hand ?? []).toEqual([])
+    expect((await readCards(gameId)).discardIds).toEqual(expect.arrayContaining([fire, egg]))
+  })
+
+  it('FREE-5 免費召喚上場的牌同回合收回手牌，不退石頭', async () => {
+    const { gameId, card: egg } = await arrangeSummon([], 'D001', { ONE: 2 })
+    const [dragon] = await withHand(gameId, egg, ['D002'])
+    await service.tameCard(gameId, 'p0', egg, { targetId: dragon })
+
+    await service.returnCardToHand(gameId, 'p0', dragon)
+    const player = await readPlayer(gameId, 'p0')
+    expect(player.hand).toContain(dragon)
+    expect(player.stones).toMatchObject({ ONE: 2 })
+  })
+})
+
 describe('石頭上限', () => {
   it('LIMIT-1 未超過上限時不能手動丟石頭（召喚費用由系統扣，不會重複扣）', async () => {
     const { gameId } = await arrangeSummon([], 'D002', { SIX: 2 })
@@ -87,6 +189,14 @@ describe('石頭上限', () => {
   it('LIMIT-3 屬性石也算顆數', async () => {
     const { gameId } = await arrangeSummon([], 'D002', { ONE: 4, [StoneType.FIRE]: 1 })
     await expect(service.passTurn(gameId, 'p0')).rejects.toThrow('請先丟回 1 顆')
+  })
+
+  it('LIMIT-5 單人房同樣套用石頭上限與降費', async () => {
+    const { gameId, card } = await arrangeSummon(['A002'], 'D002', { ONE: 5 }, 1)
+    await expect(service.passTurn(gameId, 'p0')).rejects.toThrow('請先丟回 1 顆')
+    await service.returnCoinToBank(gameId, 'p0', StoneType.ONE)
+    await service.tameCard(gameId, 'p0', card)
+    expect((await readPlayer(gameId, 'p0')).stones).toMatchObject({ ONE: 0 })
   })
 
   it('LIMIT-4 場上有赫斯提亞 F001 時上限 6 顆', async () => {

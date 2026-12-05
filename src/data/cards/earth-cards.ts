@@ -34,6 +34,7 @@ export const EARTH_CARDS: readonly CardTemplate[] = [
       {
         type: EffectType.FREE_SUMMON,
         trigger: EffectTrigger.ON_TAME,
+        discard: 'HAND_CARD',
         description: 'Discard a card from your hand and summon another card for free.',
         descriptionTw: '棄掉 1 張手牌，免費召喚另 1 張卡。',
       },

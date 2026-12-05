@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { getBaseCardById } from '@/data/cards'
+import { BELPHEGOR } from '@/data/dlc-cards'
 import { StoneType, type CardTemplate } from '@/types/cards'
 import { BASE_STONE_LIMIT, countStones, effectiveSummonCost, excessStones, stoneLimit } from '../card-rules'
 
@@ -44,5 +45,21 @@ describe('effectiveSummonCost', () => {
 
   it('多張降費疊加，最低 0', () => {
     expect(effectiveSummonCost(card('A003'), 3, [card('A002'), card('A006')])).toBe(0)
+  })
+})
+
+describe('effectiveSummonCost：貝爾芬格 DLC_F006 固定火屬性費用', () => {
+  it('火屬性牌固定付 1，0 費的赫斯提亞也付 1', () => {
+    expect(effectiveSummonCost(card('F001'), card('F001').cost, [BELPHEGOR])).toBe(1)
+    expect(effectiveSummonCost(card('F007'), card('F007').cost, [BELPHEGOR])).toBe(1)
+  })
+
+  it('飛馬 A002 不能再降火屬性的固定費用', () => {
+    expect(effectiveSummonCost(card('F007'), card('F007').cost, [BELPHEGOR, card('A002')])).toBe(1)
+  })
+
+  it('非火屬性牌不受影響，仍套用降費', () => {
+    expect(effectiveSummonCost(card('D002'), card('D002').cost, [BELPHEGOR])).toBe(card('D002').cost)
+    expect(effectiveSummonCost(card('D002'), card('D002').cost, [BELPHEGOR, card('A002')])).toBe(card('D002').cost - 1)
   })
 })

@@ -4,6 +4,8 @@
  */
 import type { GameRoom } from '@/services/multiplayer-game'
 import { describe, expect, it } from 'vitest'
+import { onValue, ref } from 'firebase/database'
+import { database } from '@/lib/firebase'
 import { BASE_CARDS } from '@/data/cards/base-cards'
 import { multiplayerGameService as service } from '@/services/multiplayer-game'
 import { StoneType } from '@/types/cards'
@@ -216,9 +218,14 @@ describe('結算與回合', () => {
     await service.finishResolution(gameId, 'p0')
   })
 
-  it('RES-4 缺口：結算時按「回合結束」（passTurn）可略過待處理的牌直接進下一回合', async () => {
+  it('RES-4 結算時按「回合結束」（passTurn）也要先處理完待處理的牌', async () => {
     const { gameId, card } = await reachResolution('F006', 'E001')
     expect((await readGame(gameId)).resolutionState?.pendingCards?.p0).toEqual([card])
+    await expect(service.passTurn(gameId, 'p0')).rejects.toThrow('待處理')
+    const blocked = await readGame(gameId)
+    expect([blocked.status, blocked.currentRound, blocked.passedPlayerIds ?? []]).toEqual(['RESOLUTION', 1, []])
+
+    await service.processResolutionCard(gameId, 'p0', card, true)
     await service.passTurn(gameId, 'p0')
     await service.passTurn(gameId, 'p1')
     const game = await readGame(gameId)
@@ -235,6 +242,24 @@ describe('結算與回合', () => {
       const game = await readGame(gameId)
       expect([advance, game.status, game.deckIds.length]).toEqual([advance, 'ACTION', 54])
     }
+  })
+
+  it('RES-6 進結算的同一筆寫入就列好待處理的牌並重設效果發動標記，不會有「已進結算但沒有待處理牌」的空窗', async () => {
+    const gameId = await startRoom(2)
+    await finishHunting(gameId)
+    const card = await instanceOf(gameId, 'F006')
+    await arrange(gameId, { 'players/p0/field': [card], [`cards/${card}/hasActivatedEffect`]: true })
+    const seen: unknown[] = []
+    const unsubscribe = onValue(ref(database, `games/${gameId}`), snapshot => {
+      const game = snapshot.val() as (GameRoom & { cards?: Record<string, { hasActivatedEffect?: boolean }> }) | null
+      if (game?.status === 'RESOLUTION') seen.push([game.resolutionState?.pendingCards?.p0, game.cards?.[card]?.hasActivatedEffect])
+    })
+    await service.passTurn(gameId, 'p0')
+    await service.passTurn(gameId, 'p1')
+    unsubscribe()
+    expect(seen.length).toBeGreaterThan(0)
+    expect(new Set(seen.map(s => JSON.stringify(s)))).toEqual(new Set([JSON.stringify([[card], false])]))
+    await expect(service.finishResolution(gameId, 'p0')).rejects.toThrow('待處理')
   })
 
   it('ROUND-1 全員結束後進下一回合，先手往下一位', async () => {

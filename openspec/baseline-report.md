@@ -4,7 +4,7 @@
 
 **現況：兩人可以從畫面打進第 2 回合，但遊戲不會結束，4 人局第 9 回合會卡在選牌，而且目前沒有線上版本。**
 
-**修正後（分支 `yanchen184/chore-openspec-current-state`）：召喚收費與降費、石頭上限 4 顆、撤銷召喚退款、第 10 回合或 60 分結束、牌庫不足洗回棄牌、最終分數採計分軌與同分判定，常見桌機與手機尺寸的操作按鈕不再被遮住。4 人局透過服務方法打完 10 回合（FULL-1），2 人局只靠畫面打完 10 回合（UI-7），都在本機 emulator。尚未合併、未部署。**
+**修正後（分支 `yanchen184/chore-openspec-current-state`）：召喚收費與降費、石頭上限 4 顆、撤銷召喚退款、第 10 回合或 60 分結束、牌庫不足洗回棄牌、最終分數採計分軌與同分判定，常見桌機與手機尺寸的操作按鈕不再被遮住；免費召喚（龍蛋、幼年森靈）、貝爾芬格固定費用、單人房石頭上限，以及兩條結束結算路徑一致。4 人局透過服務方法打完 10 回合（FULL-1），2 人局只靠畫面打完 10 回合（UI-7），3、4 人畫面、重新整理還原與擴充版完整一局也從畫面驗過（TABLE-3、TABLE-4、RECONNECT-1、EXP-1），都在本機 emulator。尚未合併、未部署。**
 
 ## 來源與部署版本
 
@@ -31,8 +31,9 @@
 |---|---|---|
 | 選牌、場地格數、起始分 | 蛇形選牌；格數等於回合數；依座位 1–4 分 | 與原版相同 |
 | 召喚費用 | 必須付石頭，不找零 | 已修：自動付出溢付最少的組合（ACT-3、ACT-3b） |
-| 石頭上限 | 4 顆 | 已修：行動階段輪到的人才能拿，上限 4 顆、赫斯提亞 +2；超過時須先丟（ACT-4、LIMIT-1..4） |
-| 降低召喚費用 | 場上牌的降費效果 | 已修 A002、A006（COST-1..4）；FREE_SUMMON、REDUCE_COST 未實作 |
+| 石頭上限 | 4 顆 | 已修：行動階段輪到的人才能拿，上限 4 顆、赫斯提亞 +2；超過時須先丟；單人房同樣套用（ACT-4、LIMIT-1..5） |
+| 降低召喚費用 | 場上牌的降費效果；固定費用不受降費影響 | 已修 A002、A006（COST-1..4）與貝爾芬格 DLC_F006 固定付 1（COST-5..7） |
+| 免費召喚 | 龍蛋、幼年森靈免費召喚手牌 | 已修（FREE-1..5）；龍蛋手牌沒有龍卡時，基本版規則無法確認，見待決 |
 | 結束 | 60 分或第 10 回合 | 已修（ROUND-2、FULL-1） |
 | 牌庫用完 | 洗回棄牌 | 已修（ROUND-3、ROUND-4、ROUND-4b） |
 | 最終分數 | 計分軌累積；同分比場上牌數 | 已修（SCORE-1、SCORE-2、UI-7）；結束畫面原本名稱顯示 Unknown，已改由計分結果帶出玩家名稱 |
@@ -44,22 +45,25 @@
 | 項目 | 結果 |
 |---|---|
 | OpenSpec 2.3.0 嚴格驗證 | ✅ 7 份通過 |
-| 多人服務測試（本機 emulator） | ✅ 56/56，含 4 人完整對局 FULL-1 與 COST、UNDO、LIMIT |
-| 畫面流程測試（本機 emulator） | ✅ 7/7，含手機 UI-6 與畫面完整對局 UI-7 |
-| 單元測試（`npx vitest run`） | ⚠️ 383/386；3 個失敗見下 |
-| 型別檢查、建置 | ✅ 通過；主 bundle 666.61 kB |
-| `npm run lint` | ❌ 既有錯誤，本次未處理 |
+| 多人服務測試（本機 emulator） | ✅ 66/66，含 4 人完整對局 FULL-1、COST、FREE、UNDO、LIMIT、RES |
+| 畫面流程測試（本機 emulator） | ✅ 11/11：`current-state.ui.ts` 7、`table.ui.ts` 4 |
+| 單元測試（`npx vitest run`） | ✅ 398/398 |
+| 型別檢查、建置 | ✅ 通過 |
+| `npm run lint` | ⚠️ 164 個既有問題（原 179），本分支沒有新增 |
 | 既有 E2E | 未執行，會寫入正式資料庫 |
 
 標「缺口」的測試斷言目前的錯誤行為，所以通過代表缺口仍在。
 
-單元測試已修正可確認根因的部分：測試輔助檔改用自帶型別（原引用已刪除的 `@/lib/game-engine`）、觸發時機名稱改為「回合結束」、圖片數改為 70 + 擴充牌數、`useGameStore` 換回合改走結算階段。剩下 3 個失敗都在 `useGameStore`：單人引擎 `forceTestCardsInMarket` 預設為 true，開局手牌會放入小惡魔 F002，測試期望空手牌。這是否為刻意的測試設定無法從程式判斷，沒有改。
+單元測試原有 3 個失敗都在 `useGameStore`：單人引擎 `initGame` 的 `forceTestCardsInMarket` 預設為 true，開局手牌會放入小惡魔 F002，測試期望空手牌。實際的單人入口走多人服務（`isSinglePlayer: true`，LIMIT-5），這個引擎只有沒有連結的 `/gameboard` 在用；預設改為 false，測試設定仍可明確傳入 true。
+
+lint 失敗的根因：部署 workflow 沒有跑 lint，錯誤一直累積；另外 `coverage/` 產物也被掃到。已把 `coverage` 加入忽略。逐檔和 `master` 比對：本分支改過的檔案問題數都沒有增加，新增的檔案為 0；剩下 164 個是 `master` 就有的問題（最多的是 `src/pages/MultiplayerGame.tsx` 57 個）。
 
 重跑指令（在 repo 根目錄，會自動啟動並關閉本機資料庫）：
 
 ```bash
 firebase emulators:exec --only database --project demo-voe "npx vitest run --silent --config tests/emulator/vitest.config.ts"
-firebase emulators:exec --only database --project demo-voe "npx playwright test --config tests/emulator/playwright.config.ts"
+firebase emulators:exec --only database --project demo-voe "npx playwright test --config tests/emulator/playwright.config.ts current-state.ui.ts"
+firebase emulators:exec --only database --project demo-voe "npx playwright test --config tests/emulator/playwright.config.ts table.ui.ts"
 npx -y @fission-ai/openspec@2.3.0 validate --specs --strict --no-interactive
 ```
 
@@ -74,7 +78,7 @@ npx -y @fission-ai/openspec@2.3.0 validate --specs --strict --no-interactive
 | 連線與建置成功不等於有可用的網站，要開網址確認 | 本專案 Pages 建置成功但網址 404；詐賭巫師有「連線成功不等於可用」 |
 | 測試要先確認連到哪個資料庫 | 本專案的開發伺服器直連正式庫；海鹽與紙的線上測試也因此沒有執行 |
 | Realtime Database 不保存空陣列，讀回後要補預設值 | 本專案 RES-2、SCORE-2、UI-4 |
-| 同一個動作只留一條規則路徑 | 本專案 `finishResolution` 與 `passTurn` 的結果不同（RES-4、RES-5） |
+| 同一個動作只留一條規則路徑 | 本專案 `finishResolution` 與 `passTurn` 原本結果不同，合併後由 RES-4、RES-5、RES-6 驗證 |
 | 先檢查再寫入，失敗時才不會留下改到一半的資料 | 本專案 ACT-5、ACT-6 |
 | 回合制遊戲要測到最後一回合，並算牌夠不夠 | 本專案 ROUND-2、ROUND-4 |
 
@@ -83,10 +87,10 @@ npx -y @fission-ai/openspec@2.3.0 validate --specs --strict --no-interactive
 ## 未驗
 
 - 70 張牌的費用、分數與文字是否和實體牌一致；14 張已實作效果的逐張結果。
-- 3、4 人的畫面流程；斷線重連。UI-7 只有 2 人、打法固定。
-- 免費召喚（D001、E001 的 FREE_SUMMON）與 DLC_F006 的 REDUCE_COST 沒有實作。
-- 單人模式的石頭池沒有套用上限與降費。
-- 擴充模式的完整一局與各神器效果。
+- 網路中斷的重連（RECONNECT-1 只測重新整理）；UI-7、EXP-1 打法固定，不涵蓋各牌效果的選擇。
+- 各神器效果；擴充模式仍是 70 張基本牌（ROOM-6）。
+- 舊的單人引擎（`src/lib/single-player-engine.ts`，只有 `/gameboard` 在用）沒有套用本分支的費用、上限與免費召喚規則。
+- 164 個既有 lint 問題。
 - `npm ci` 回報 37 個套件弱點（7 個 critical），沒有逐一確認是否影響正式網站。
 
 ## 待決
@@ -94,4 +98,4 @@ npx -y @fission-ai/openspec@2.3.0 validate --specs --strict --no-interactive
 - 是否重新啟用 GitHub Pages。合併到 `master` 會觸發部署 workflow。
 - 遊戲要完全照原版規則，還是保留玩家手動調整石頭、分數與效果的做法。目前費用、上限與結束為自動；手動丟石頭只在超過上限時開放，避免和自動扣款重複。
 - 以下規則無法從規則書與程式確定，暫依目前實作：放逐目前免費（原版要付回合數的石頭）；付款組合由系統選，玩家不能指定；拿石頭與退款不扣銀行庫存；撤銷召喚不回復召喚效果；場上牌數相同時並列。
-- 單人引擎 `forceTestCardsInMarket` 預設為 true 是否保留。
+- 龍蛋 D001 手牌沒有龍卡時，基本版是否能召喚。規則書沒有龍蛋的牌面文字；fr:365–367 說即時效果無法完整執行就不能召喚，fr:377–378 說條件不成立則效果不發動。目前基本版讓龍蛋上場、效果不發動，擴充版依 art:52 拒絕（FREE-2）。需對照實體牌面定案。

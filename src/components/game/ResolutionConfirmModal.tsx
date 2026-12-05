@@ -33,13 +33,9 @@ export const ResolutionConfirmModal = memo(function ResolutionConfirmModal({
   onConfirm,
   onSkip,
 }: ResolutionConfirmModalProps) {
-  if (!card) return null
-
-  const cardImagePath = getCardImagePath(card.cardId)
-
   // Determine effect type to show different UI
   const effectInfo = useMemo(() => {
-    if (!card.effects || card.effects.length === 0) {
+    if (!card?.effects || card.effects.length === 0) {
       return {
         type: 'unknown',
         message: '未知效果',
@@ -95,6 +91,10 @@ export const ResolutionConfirmModal = memo(function ResolutionConfirmModal({
         }
     }
   }, [card])
+
+  if (!card) return null
+
+  const cardImagePath = getCardImagePath(card.cardId)
 
   return (
     <Modal

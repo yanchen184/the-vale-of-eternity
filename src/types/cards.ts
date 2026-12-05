@@ -170,6 +170,8 @@ export interface CardEffect {
   value?: number
   /** Score filter (for CONDITIONAL_AREA effects that check card scores) */
   scoreFilter?: number
+  /** FREE_SUMMON：發動時要棄掉的牌，SELF 為這張牌本身，HAND_CARD 為 1 張手牌 */
+  discard?: 'SELF' | 'HAND_CARD'
   /** Effect description in English */
   description: string
   /** Effect description in Traditional Chinese */

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { BASE_CARDS } from '@/data/cards/base-cards'
 import { multiplayerGameService as service, type GameRoom } from '@/services/multiplayer-game'
 import { selectStonePayment } from '@/lib/stone-payment'
+import { freeSummonOptions, type FreeSummonChoice, type SummonZones } from '@/lib/free-summon'
 import { countStones, stoneLimit } from '@/lib/card-rules'
 import { discardExcessStones, fieldTemplates, finishHunting, readGame, readPlayer, startRoom } from './helpers'
 
@@ -32,6 +33,22 @@ async function countCards(gameId: string): Promise<number> {
   return total
 }
 
+const templateOf = (instanceId: string) => BASE_CARDS.find(c => instanceId.startsWith(`${c.id}-`))
+
+/** 免費召喚一律選第一個可棄、可召喚的牌；被召喚的牌也有免費召喚時接著選。 */
+function firstFreeSummonChoice(summonedId: string, zones: SummonZones, maxField: number): FreeSummonChoice | undefined {
+  const options = freeSummonOptions(summonedId, zones, maxField, templateOf)
+  if (!options) return undefined
+  const discardId = options.discard === 'HAND_CARD' ? options.discardCandidates[0] : undefined
+  const targetId = options.targets.find(id => id !== discardId)!
+  const discarded = discardId ?? summonedId
+  const next = {
+    hand: zones.hand.filter(id => id !== targetId && id !== discarded),
+    field: [...zones.field.filter(id => id !== discarded), targetId],
+  }
+  return { targetId, discardId, then: firstFreeSummonChoice(targetId, next, maxField) }
+}
+
 async function playAction(gameId: string, playerId: string, round: number): Promise<number> {
   const drawn = (await readPlayer(gameId, playerId)).currentDrawnCards ?? []
   if (drawn[0]) await service.sellCurrentDrawnCard(gameId, playerId, drawn[0])
@@ -46,7 +63,8 @@ async function playAction(gameId: string, playerId: string, round: number): Prom
       .sort((a, b) => costOf(a) - costOf(b))
       .find(id => selectStonePayment(player.stones, costOf(id)) !== null)
     if (!affordable) break
-    await service.tameCard(gameId, playerId, affordable)
+    const zones = { hand: (player.hand ?? []).filter(id => id !== affordable), field: [...(player.field ?? []), affordable] }
+    await service.tameCard(gameId, playerId, affordable, firstFreeSummonChoice(affordable, zones, round))
     tamed++
     discarded += await discardExcessStones(gameId, playerId)
   }
@@ -58,10 +76,13 @@ async function playResolution(gameId: string): Promise<void> {
   let game = await readGame(gameId)
   while (game.status === 'RESOLUTION') {
     const playerId = game.playerIds[game.currentPlayerIndex]
-    const pending = game.resolutionState?.pendingCards?.[playerId] ?? []
-    const processed = game.resolutionState?.processedCards?.[playerId] ?? []
-    for (const card of pending.filter(id => !processed.includes(id))) {
-      await service.processResolutionCard(gameId, playerId, card, true)
+    for (;;) {
+      const pending = game.resolutionState?.pendingCards?.[playerId] ?? []
+      const processed = game.resolutionState?.processedCards?.[playerId] ?? []
+      const next = pending.find(id => !processed.includes(id))
+      if (!next) break
+      await service.processResolutionCard(gameId, playerId, next, true)
+      game = await readGame(gameId)
     }
     discarded += await discardExcessStones(gameId, playerId)
     await service.finishResolution(gameId, playerId)

@@ -61,6 +61,9 @@ import { createEmptyStonePool, type StonePool } from '@/types/game'
 import { StoneType } from '@/types/cards'
 import type { FinalStanding } from '@/lib/final-ranking'
 import { stoneLimit } from '@/lib/card-rules'
+import { freeSummonOptions, type FreeSummonCard, type FreeSummonChoice } from '@/lib/free-summon'
+import { FreeSummonModal, type FreeSummonRequest } from '@/components/game/FreeSummonModal'
+import { DLC_CARDS_BY_ID } from '@/data/dlc-cards'
 
 /** 與 index.css 的 .hand-panel--* 高度相同，讓固定在底部的手牌面板不蓋住可捲動內容的最後一段 */
 const HAND_PANEL_INSET = {
@@ -257,6 +260,7 @@ export function MultiplayerGame() {
   // Resolution phase modal state (v6.13.0)
   const [showResolutionModal, setShowResolutionModal] = useState(false)
   const [resolutionCard, setResolutionCard] = useState<CardInstance | null>(null)
+  const [freeSummonRequest, setFreeSummonRequest] = useState<FreeSummonRequest | null>(null)
 
   // Artifact action UI state (v6.15.0)
   const [showArtifactEffectModal, setShowArtifactEffectModal] = useState(false)
@@ -897,14 +901,47 @@ export function MultiplayerGame() {
     [gameId, playerId, mySelectedCardId, play]
   )
 
+  const freeSummonCardOf = useCallback(
+    (instanceId: string): FreeSummonCard | undefined => {
+      const card = cards[instanceId]
+      const template = card && (getBaseCardById(card.cardId) ?? DLC_CARDS_BY_ID[card.cardId])
+      return template ? { element: card.element ?? template.element, effects: template.effects } : undefined
+    },
+    [cards]
+  )
+
+  const freeSummonViewOf = useCallback(
+    (instanceId: string) => {
+      const card = cards[instanceId]
+      const template = card && (getBaseCardById(card.cardId) ?? DLC_CARDS_BY_ID[card.cardId])
+      return template ? { cardId: card.cardId, nameTw: template.nameTw || template.name } : undefined
+    },
+    [cards]
+  )
+
   const handleTameCard = useCallback(
-    async (cardInstanceId: string) => {
+    async (cardInstanceId: string, freeSummon?: FreeSummonChoice) => {
       if (!gameId || !playerId || !playerName) return
+
+      if (!freeSummon && currentPlayer) {
+        const request: FreeSummonRequest = {
+          summonedId: cardInstanceId,
+          zones: {
+            hand: (currentPlayer.hand ?? []).filter(id => id !== cardInstanceId),
+            field: [...(currentPlayer.field ?? []), cardInstanceId],
+          },
+          maxField: (gameRoom?.currentRound ?? 1) + (currentPlayer.zoneBonus || 0),
+        }
+        if (freeSummonOptions(request.summonedId, request.zones, request.maxField, freeSummonCardOf)) {
+          setFreeSummonRequest(request)
+          return
+        }
+      }
 
       try {
         const card = cards[cardInstanceId]
         play(SoundType.CARD_BUY)
-        await multiplayerGameService.tameCard(gameId, playerId, cardInstanceId)
+        await multiplayerGameService.tameCard(gameId, playerId, cardInstanceId, freeSummon)
 
         // Record action log
         if (card) {
@@ -1038,7 +1075,7 @@ export function MultiplayerGame() {
         setError(err.message || 'Failed to tame card')
       }
     },
-    [gameId, playerId, playerName, cards, play, currentPlayer]
+    [gameId, playerId, playerName, cards, play, currentPlayer, gameRoom?.currentRound, freeSummonCardOf]
   )
 
   const handleSellCard = useCallback(
@@ -2943,6 +2980,18 @@ export function MultiplayerGame() {
         card={resolutionCard}
         onConfirm={handleResolutionConfirm}
         onSkip={handleResolutionSkip}
+      />
+
+      <FreeSummonModal
+        request={freeSummonRequest}
+        cardOf={freeSummonCardOf}
+        viewOf={freeSummonViewOf}
+        onConfirm={choice => {
+          const summonedId = freeSummonRequest?.summonedId
+          setFreeSummonRequest(null)
+          if (summonedId) handleTameCard(summonedId, choice)
+        }}
+        onCancel={() => setFreeSummonRequest(null)}
       />
 
       {/* Artifact Effect Modal (v6.15.0) */}

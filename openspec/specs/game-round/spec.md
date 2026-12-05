@@ -81,6 +81,11 @@
 - **WHEN** 玩家持有 5 顆（含元素石），或場上有 F001 時持有 6 顆
 - **THEN** 前者召喚、賣牌、結束回合都被拒絕，丟到 4 顆後恢復；後者不受限
 
+#### Scenario: 單人房（LIMIT-5）
+
+- **WHEN** 單人房玩家超過上限，或場上有降費牌時召喚
+- **THEN** 與多人房相同：超過上限被擋，召喚套用降費
+
 ### Requirement: 撤銷召喚
 
 把場上的牌收回手牌時，若是本回合召喚的牌，系統 SHALL 退還召喚時付出的石頭；前幾回合召喚的牌 SHALL 不退。
@@ -136,19 +141,28 @@
 - **WHEN** 玩家發動 F002
 - **THEN** F002 回到手牌，可以完成結算
 
-### Requirement: 缺口：兩條結束結算的路徑規則不同
+### Requirement: 兩條結束結算的路徑規則相同
 
-「回合結束」目前 SHALL 可略過待處理牌。兩條路徑進下一回合時 SHALL 用同一套換回合規則。
+結算時「回合結束」與「完成結算」SHALL 都要先處理完待處理牌，進下一回合時 SHALL 用同一套換回合規則。
 
-#### Scenario: 略過待處理牌（RES-4）
+#### Scenario: 有待處理牌時按回合結束（RES-4）
 
-- **WHEN** 全員在結算時按「回合結束」
-- **THEN** 直接進入下一回合
+- **WHEN** 玩家場上有未處理的 F006，在結算時按「回合結束」
+- **THEN** 操作被拒絕，狀態仍是第 1 回合結算；處理完後全員按「回合結束」進入第 2 回合
 
 #### Scenario: 4 人局市場（RES-5）
 
 - **WHEN** 4 人都按「回合結束」，或都按「完成結算」
 - **THEN** 下回合市場都翻出 8 張
+
+### Requirement: 進結算的同一筆寫入列好待處理牌
+
+最後一人結束行動時，系統 SHALL 在把狀態改成結算的同一筆 transaction 內列出每位玩家的待處理牌，並重設所有牌的效果發動標記。
+
+#### Scenario: 訂閱者看到的每個結算狀態（RES-6）
+
+- **WHEN** 玩家場上有 F006 且效果發動標記為 true，兩人依序結束行動
+- **THEN** 訂閱者收到的每一筆結算狀態，待處理牌都是 [F006]、發動標記都是 false；此時完成結算被拒絕
 
 ### Requirement: 換回合
 
@@ -205,6 +219,7 @@
 | 石頭上限 | LIMIT-2 | `tests/emulator/rule-fixes.test.ts` | LIMIT-2 超過 4 顆時，召喚、賣牌、結束回合都被擋；丟到 4 顆後恢復 | 已驗 |
 | 石頭上限 | LIMIT-3 | `tests/emulator/rule-fixes.test.ts` | LIMIT-3 屬性石也算顆數 | 已驗 |
 | 石頭上限 | LIMIT-4 | `tests/emulator/rule-fixes.test.ts` | LIMIT-4 場上有赫斯提亞 F001 時上限 6 顆 | 已驗 |
+| 石頭上限 | LIMIT-5 | `tests/emulator/rule-fixes.test.ts` | LIMIT-5 單人房同樣套用石頭上限與降費 | 已驗 |
 | 石頭上限 | — | `src/lib/__tests__/card-rules.test.ts` | countStones、stoneLimit、excessStones | 已驗 |
 | 撤銷召喚 | UNDO-1 | `tests/emulator/rule-fixes.test.ts` | UNDO-1 同回合把剛召喚的牌收回手牌，退還付出的石頭 | 已驗 |
 | 撤銷召喚 | UNDO-2 | `tests/emulator/rule-fixes.test.ts` | UNDO-2 前幾回合召喚的牌收回手牌，不退石頭 | 已驗 |
@@ -213,8 +228,9 @@
 | 結算待處理牌 | RES-1 | `tests/emulator/current-state.test.ts` | RES-1 場上都有牌時，列出已實作的結算牌；未處理完不能結束 | 已驗 |
 | 空場地與空手牌 | RES-2 | `tests/emulator/current-state.test.ts` | RES-2 有玩家場上沒牌時，其他人的結算效果照常列出 | 已驗 |
 | 空場地與空手牌 | RES-3 | `tests/emulator/current-state.test.ts` | RES-3 手牌為空時發動小惡魔 F002，牌回到手牌並能結束結算 | 已驗 |
-| 缺口：兩條結束結算的路徑規則不同 | RES-4 | `tests/emulator/current-state.test.ts` | RES-4 缺口：結算時按「回合結束」（passTurn）可略過待處理的牌直接進下一回合 | 已驗 |
-| 缺口：兩條結束結算的路徑規則不同 | RES-5 | `tests/emulator/current-state.test.ts` | RES-5 用「回合結束」或「結束結算」進下一回合，市場都補到人數×2 張 | 已驗 |
+| 兩條結束結算的路徑規則相同 | RES-4 | `tests/emulator/current-state.test.ts` | RES-4 結算時按「回合結束」（passTurn）也要先處理完待處理的牌 | 已驗 |
+| 兩條結束結算的路徑規則相同 | RES-5 | `tests/emulator/current-state.test.ts` | RES-5 用「回合結束」或「結束結算」進下一回合，市場都補到人數×2 張 | 已驗 |
+| 進結算的同一筆寫入列好待處理牌 | RES-6 | `tests/emulator/current-state.test.ts` | RES-6 進結算的同一筆寫入就列好待處理的牌並重設效果發動標記，不會有「已進結算但沒有待處理牌」的空窗 | 已驗 |
 | 換回合 | ROUND-1 | `tests/emulator/current-state.test.ts` | ROUND-1 全員結束後進下一回合，先手往下一位 | 已驗 |
 | 牌庫不足時洗回棄牌 | ROUND-3 | `tests/emulator/current-state.test.ts` | ROUND-3 牌庫不夠時把棄牌堆洗回牌庫，市場仍補到 8 張 | 已驗 |
 | 牌庫不足時洗回棄牌 | ROUND-4 | `tests/emulator/current-state.test.ts` | ROUND-4 牌庫與棄牌堆都不夠時，選完剩下的牌就結束選牌 | 已驗 |
@@ -223,7 +239,7 @@
 | 4 人完整對局 | FULL-1 | `tests/emulator/full-game.test.ts` | FULL-1 打滿 10 回合後結束，牌數守恆，召喚有扣石頭 | 已驗 |
 
 - ROUND-3、ROUND-4、RES-5 直接把狀態設為結算來推進；FULL-1 從開局只透過服務方法打完一局，打法固定，不涵蓋各牌效果的選擇。
-- 只套用 A002、A006 兩張降費牌；免費召喚（D001、E001 的 FREE_SUMMON）與擴充牌 DLC_F006 的 REDUCE_COST 沒有實作。
+- 降費套用 A002、A006 與擴充牌 DLC_F006（見 `card-effects` 規格）；免費召喚見 `card-effects` 規格。
 - 付款組合由系統自動選，玩家不能指定要付哪些石頭。
 - 拿石頭與退款不扣減銀行庫存。
 - 撤銷召喚不回復召喚當下觸發的效果。

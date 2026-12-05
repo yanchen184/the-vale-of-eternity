@@ -5,7 +5,7 @@
  */
 console.log('[components/game/RightSidebar.tsx] v5.5.0 loaded')
 
-import { memo, useRef, useCallback, useEffect } from 'react' // eslint-disable-line
+import { memo, useRef, useCallback, useEffect } from 'react'
 import { cn } from '@/lib/utils'
 import type { StonePool } from '@/types/game'
 import { createEmptyStonePool } from '@/types/game'

@@ -32,8 +32,13 @@ export function excessStones(stones: StoneCounts | null | undefined, limit: numb
   return Math.max(0, countStones(stones) - limit)
 }
 
+function appliesTo(effect: { targetElement?: Element }, card: { element?: Element }): boolean {
+  return !effect.targetElement || effect.targetElement === card.element
+}
+
 /**
- * 套用場上 DECREASE_COST 永久效果後的召喚費用，最低 0。
+ * 召喚費用。場上有 REDUCE_COST（固定費用）效果適用時，費用固定為其 value，不再受降費影響；
+ * 否則套用 DECREASE_COST 永久效果，可疊加，最低 0。
  * 沒有 targetElement 的效果套用到所有牌；有的只套用到同屬性的牌。
  */
 export function effectiveSummonCost(
@@ -41,8 +46,13 @@ export function effectiveSummonCost(
   baseCost: number,
   fieldCards: readonly RuleCard[]
 ): number {
+  const fixedCosts = permanentEffects(fieldCards, EffectType.REDUCE_COST)
+    .filter(effect => appliesTo(effect, card))
+    .map(effect => effect.value ?? 0)
+  if (fixedCosts.length > 0) return Math.min(...fixedCosts)
+
   const reduction = permanentEffects(fieldCards, EffectType.DECREASE_COST)
-    .filter(effect => !effect.targetElement || effect.targetElement === card.element)
+    .filter(effect => appliesTo(effect, card))
     .reduce((sum, effect) => sum + (effect.value ?? 0), 0)
   return Math.max(0, baseCost - reduction)
 }
