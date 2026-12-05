@@ -135,10 +135,14 @@ describe('行動', () => {
     expect((await readPlayer(gameId, 'p0')).stones).toMatchObject({ THREE: 1, SIX: 0 })
   })
 
-  it('ACT-4 缺口：任何人隨時能拿石頭，且可超過 4 顆', async () => {
+  it('ACT-4 只有輪到的玩家能在行動階段拿石頭，最多拿到上限 4 顆', async () => {
     const gameId = await startRoom(2)
-    for (let i = 0; i < 5; i++) await service.takeCoinFromBank(gameId, 'p1', StoneType.SIX)
-    expect((await readPlayer(gameId, 'p1')).stones.SIX).toBe(5)
+    await expect(service.takeCoinFromBank(gameId, 'p0', StoneType.SIX)).rejects.toThrow('Not in action')
+    await finishHunting(gameId)
+    await expect(service.takeCoinFromBank(gameId, 'p1', StoneType.SIX)).rejects.toThrow('Not your turn')
+    for (let i = 0; i < 4; i++) await service.takeCoinFromBank(gameId, 'p0', StoneType.SIX)
+    await expect(service.takeCoinFromBank(gameId, 'p0', StoneType.ONE)).rejects.toThrow('石頭最多 4 顆')
+    expect((await readPlayer(gameId, 'p0')).stones).toMatchObject({ ONE: 0, SIX: 4 })
   })
 
   it('ACT-5 缺口：非自己回合按結束會被拒絕，但捕捉的牌已經不見', async () => {
@@ -308,18 +312,29 @@ describe('結算與回合', () => {
 })
 
 describe('計分', () => {
-  it('SCORE-1 缺口：最終分數不含計分軌分數，並覆蓋它', async () => {
-    const { gameId, card } = await reachResolution('E001', 'E003')
-    await arrange(gameId, { 'players/p0/score': 70, 'players/p0/stones/ONE': 3 })
-    const [result] = await service.calculateFinalScores(gameId)
-    const base = BASE_CARDS.find(c => card.startsWith(c.id))!.baseScore
-    expect(result.totalScore).toBe(base + 3)
-    expect((await readPlayer(gameId, 'p0')).score).toBe(base + 3)
+  it('SCORE-1 最終分數就是計分軌分數，計算時不改寫它', async () => {
+    const { gameId } = await reachResolution('E001', 'E003')
+    await arrange(gameId, { 'players/p0/score': 70, 'players/p1/score': 64, 'players/p0/stones/ONE': 3 })
+    const standings = await service.calculateFinalScores(gameId)
+    expect(standings.map(s => [s.playerId, s.score, s.rank])).toEqual([['p0', 70, 1], ['p1', 64, 2]])
+    expect((await readPlayer(gameId, 'p0')).score).toBe(70)
   })
 
-  it('SCORE-2 缺口：有人場上沒牌時，最終計分失敗', async () => {
-    const gameId = await startRoom(2)
-    await expect(service.calculateFinalScores(gameId)).rejects.toThrow('length')
+  it('SCORE-2 場上沒牌也能計分；同分時場上數量多者勝，再相同則並列', async () => {
+    const gameId = await startRoom(3)
+    const [a, b] = [await instanceOf(gameId, 'E001'), await instanceOf(gameId, 'E003')]
+    await arrange(gameId, {
+      'players/p0/score': 50,
+      'players/p1/score': 50,
+      'players/p1/field': [a, b],
+      'players/p2/score': 50,
+    })
+    const standings = await service.calculateFinalScores(gameId)
+    expect(standings.map(s => [s.playerId, s.summonedCount, s.rank])).toEqual([
+      ['p1', 2, 1],
+      ['p0', 0, 2],
+      ['p2', 0, 2],
+    ])
   })
 })
 

@@ -1,6 +1,9 @@
 import { get, onValue, ref, update } from 'firebase/database'
 import { database } from '@/lib/firebase'
 import { multiplayerGameService as service, type GameRoom } from '@/services/multiplayer-game'
+import { getBaseCardById } from '@/data/cards'
+import { excessStones, stoneLimit } from '@/lib/card-rules'
+import { StoneType, type CardTemplate } from '@/types/cards'
 
 const gameRef = (gameId: string) => ref(database, `games/${gameId}`)
 
@@ -62,3 +65,32 @@ export interface PlayerSnapshot {
 
 export const readPlayer = async (gameId: string, playerId: string): Promise<PlayerSnapshot> =>
   (await get(ref(database, `games/${gameId}/players/${playerId}`))).val() as PlayerSnapshot
+
+const DISCARD_ORDER: StoneType[] = [
+  StoneType.ONE,
+  StoneType.THREE,
+  StoneType.SIX,
+  ...Object.values(StoneType).filter(t => ![StoneType.ONE, StoneType.THREE, StoneType.SIX].includes(t)),
+]
+
+/** 場上牌的牌面資料 */
+export async function fieldTemplates(gameId: string, field: readonly string[]): Promise<CardTemplate[]> {
+  const { cards } = (await readGame(gameId)) as unknown as { cards: Record<string, { cardId: string }> }
+  return field.map(id => getBaseCardById(cards[id].cardId)!)
+}
+
+/** 超過石頭上限時，依 ONE、THREE、SIX、屬性石的順序丟回銀行，回傳丟掉的顆數。 */
+export async function discardExcessStones(gameId: string, playerId: string): Promise<number> {
+  const player = await readPlayer(gameId, playerId)
+  const excess = excessStones(player.stones, stoneLimit(await fieldTemplates(gameId, player.field ?? [])))
+  const stones = { ...player.stones }
+  let left = excess
+  for (const type of DISCARD_ORDER) {
+    while (left > 0 && (stones[type] ?? 0) > 0) {
+      await service.returnCoinToBank(gameId, playerId, type)
+      stones[type] -= 1
+      left--
+    }
+  }
+  return excess
+}

@@ -1,16 +1,19 @@
 /**
  * 4 人完整對局：只透過多人服務的公開方法，從開局打到遊戲結束。
- * 每位玩家每回合：賣掉抽到的第一張、第二張收進手牌，付得起就召喚手牌中最便宜的牌。
+ * 每位玩家每回合：賣掉抽到的第一張、第二張收進手牌，付得起就召喚手牌中最便宜的牌；石頭超過上限就先丟到上限。
  */
 import { describe, expect, it } from 'vitest'
 import { BASE_CARDS } from '@/data/cards/base-cards'
 import { multiplayerGameService as service, type GameRoom } from '@/services/multiplayer-game'
 import { selectStonePayment } from '@/lib/stone-payment'
-import { finishHunting, readGame, readPlayer, startRoom } from './helpers'
+import { countStones, stoneLimit } from '@/lib/card-rules'
+import { discardExcessStones, fieldTemplates, finishHunting, readGame, readPlayer, startRoom } from './helpers'
 
 const PLAYERS = ['p0', 'p1', 'p2', 'p3']
 const TOTAL_CARDS = 70
 const costOf = (instanceId: string) => BASE_CARDS.find(c => instanceId.startsWith(`${c.id}-`))!.cost
+
+let discarded = 0
 
 interface RoundLog {
   round: number
@@ -32,6 +35,7 @@ async function countCards(gameId: string): Promise<number> {
 async function playAction(gameId: string, playerId: string, round: number): Promise<number> {
   const drawn = (await readPlayer(gameId, playerId)).currentDrawnCards ?? []
   if (drawn[0]) await service.sellCurrentDrawnCard(gameId, playerId, drawn[0])
+  discarded += await discardExcessStones(gameId, playerId)
   if (drawn[1]) await service.moveCurrentDrawnCardToHand(gameId, playerId, drawn[1])
 
   let tamed = 0
@@ -44,6 +48,7 @@ async function playAction(gameId: string, playerId: string, round: number): Prom
     if (!affordable) break
     await service.tameCard(gameId, playerId, affordable)
     tamed++
+    discarded += await discardExcessStones(gameId, playerId)
   }
   await service.passTurn(gameId, playerId)
   return tamed
@@ -58,6 +63,7 @@ async function playResolution(gameId: string): Promise<void> {
     for (const card of pending.filter(id => !processed.includes(id))) {
       await service.processResolutionCard(gameId, playerId, card, true)
     }
+    discarded += await discardExcessStones(gameId, playerId)
     await service.finishResolution(gameId, playerId)
     game = await readGame(gameId)
   }
@@ -104,7 +110,8 @@ describe('4 人完整對局', () => {
       const player = await readPlayer(gameId, id)
       expect(player.field?.length ?? 0).toBeLessThanOrEqual(10)
       expect(Object.values(player.stones).every(n => n >= 0)).toBe(true)
+      expect(countStones(player.stones)).toBeLessThanOrEqual(stoneLimit(await fieldTemplates(gameId, player.field ?? [])))
     }
-    console.info('FULL-1 rounds', JSON.stringify(log))
+    console.info('FULL-1 rounds', JSON.stringify(log), 'discarded', discarded)
   })
 })

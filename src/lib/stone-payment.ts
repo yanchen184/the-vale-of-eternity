@@ -87,10 +87,18 @@ export function selectStonePayment(stones: StoneCounts, cost: number): StoneCoun
   ) as StoneCounts
 }
 
-export function applyStonePayment<T extends StoneCounts>(stones: T, payment: StoneCounts): T {
+function addStones<T extends StoneCounts>(stones: T, payment: StoneCounts, sign: 1 | -1): T {
   const result = { ...stones }
   for (const [type, amount] of Object.entries(payment) as [StoneType, number][]) {
-    result[type] = ((result[type] ?? 0) - amount) as T[StoneType]
+    result[type] = ((result[type] ?? 0) + sign * amount) as T[StoneType]
   }
   return result
+}
+
+export function applyStonePayment<T extends StoneCounts>(stones: T, payment: StoneCounts): T {
+  return addStones(stones, payment, -1)
+}
+
+export function refundStonePayment<T extends StoneCounts>(stones: T, payment: StoneCounts): T {
+  return addStones(stones, payment, 1)
 }

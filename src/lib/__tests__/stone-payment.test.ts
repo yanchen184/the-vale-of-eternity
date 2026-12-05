@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { StoneType } from '@/types/cards'
-import { selectStonePayment, applyStonePayment } from '../stone-payment'
+import { selectStonePayment, applyStonePayment, refundStonePayment } from '../stone-payment'
 
 const pool = (p: Partial<Record<StoneType, number>>) => ({
   ONE: 0, THREE: 0, SIX: 0, WATER: 0, FIRE: 0, EARTH: 0, WIND: 0, ...p,
@@ -44,5 +44,19 @@ describe('applyStonePayment', () => {
     const after = applyStonePayment(stones, { ONE: 1, SIX: 1 })
     expect(after).toEqual(pool({ ONE: 1 }))
     expect(stones).toEqual(pool({ ONE: 2, SIX: 1 }))
+  })
+})
+
+describe('refundStonePayment', () => {
+  it('把付出的石頭加回去，不改動原物件', () => {
+    const stones = pool({ ONE: 1 })
+    expect(refundStonePayment(stones, { THREE: 1, SIX: 1 })).toEqual(pool({ ONE: 1, THREE: 1, SIX: 1 }))
+    expect(stones).toEqual(pool({ ONE: 1 }))
+  })
+
+  it('付款再退款回到原狀', () => {
+    const stones = pool({ ONE: 2, THREE: 1, FIRE: 1 })
+    const payment = selectStonePayment(stones, 4)!
+    expect(refundStonePayment(applyStonePayment(stones, payment), payment)).toEqual(stones)
   })
 })

@@ -782,8 +782,15 @@
     @apply transition-all duration-300 ease-out;
     background: linear-gradient(to top, rgb(15 23 42 / 1), rgb(15 23 42 / 0.98), rgb(15 23 42 / 0.95));
     border-color: rgb(168 85 247 / 0.3);
-    left: 320px;  /* Left sidebar width */
-    right: 320px; /* Right sidebar width */
+    left: 0;
+    right: 0;
+  }
+
+  @media (min-width: 1024px) {
+    .hand-panel {
+      left: 320px;
+      right: 320px;
+    }
   }
 
   .hand-panel--minimized {

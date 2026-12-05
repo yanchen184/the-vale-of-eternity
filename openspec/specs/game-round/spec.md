@@ -2,7 +2,7 @@
 
 ## Purpose
 
-選牌、行動、結算與換回合。程式基準為 `5cb4b96`。本檔描述目前行為；名稱以「缺口」開頭的需求是已知錯誤，不是目標，修正時應改寫。
+選牌、行動、結算與換回合。程式基準為分支 `yanchen184/chore-openspec-current-state`。本檔描述目前行為；名稱以「缺口」開頭的需求是已知錯誤，不是目標，修正時應改寫。
 
 ## Requirements
 
@@ -40,7 +40,7 @@
 
 ### Requirement: 召喚付費
 
-召喚時系統 SHALL 從玩家的石頭自動付出至少等於卡片費用的點數，不找零；1、3、6 石頭各算面額，元素石各算 1 點。付不起時 SHALL 拒絕召喚且不改任何資料。付法 SHALL 先選溢付最少的組合，再選元素石最少、顆數最少的組合。
+召喚時系統 SHALL 先套用場上的降費效果，再從玩家的石頭自動付出至少等於降費後費用的點數，不找零；飛馬 A002 讓所有牌 -1，駿鷹 A006 讓風屬性 -2，可疊加，最低 0。1、3、6 石頭各算面額，元素石各算 1 點。付不起時 SHALL 拒絕召喚且不改任何資料。付法 SHALL 先選溢付最少的組合，再選元素石最少、顆數最少的組合。
 
 #### Scenario: 石頭不足（ACT-3）
 
@@ -52,19 +52,48 @@
 - **WHEN** 費用 5 的牌、玩家有 ONE×5 與 SIX×2
 - **THEN** 付出 ONE×4 與 SIX×1，剩 ONE×1 與 SIX×1
 
+#### Scenario: 降費（COST-1 至 COST-4）
+
+- **WHEN** 場上有 A002 召喚 D002（費用 5）；場上有 A006 召喚 D002 或 A003（費用 3）；兩張都在場召喚 A003
+- **THEN** 分別付 4、5、1、0
+
 #### Scenario: 湊不剛好（ACT-3b）
 
 - **WHEN** 費用 5 的牌、玩家只有 THREE×1 與 SIX×1
 - **THEN** 付出 SIX×1，剩 THREE×1
 
-### Requirement: 缺口：石頭沒有取用限制
+### Requirement: 石頭上限
 
-系統目前 SHALL 允許玩家隨時從銀行拿石頭，且不限制總數；原版上限為 4 顆。
+只有行動階段輪到的玩家 SHALL 能從銀行拿石頭，拿完不得超過上限。上限為 4 顆，元素石也算顆數；場上有赫斯提亞 F001 時為 6 顆。玩家超過上限時，召喚、賣牌、收牌與結束回合 SHALL 被拒絕，直到丟回上限內；未超過上限時 SHALL 不能手動丟石頭，召喚費用只由系統扣一次。
 
-#### Scenario: 選牌時拿石頭（ACT-4）
+#### Scenario: 拿石頭（ACT-4）
 
-- **WHEN** 非目前輪次的玩家連拿 5 顆
-- **THEN** 持有 5 顆
+- **WHEN** 選牌階段拿石頭；行動階段非輪到的玩家拿石頭；輪到的玩家連拿 5 顆
+- **THEN** 前兩者被拒絕；第 5 顆被拒絕，持有 4 顆
+
+#### Scenario: 不重複扣款（LIMIT-1）
+
+- **WHEN** 玩家未超過上限時手動丟石頭
+- **THEN** 被拒絕
+
+#### Scenario: 超過上限（LIMIT-2、LIMIT-3、LIMIT-4）
+
+- **WHEN** 玩家持有 5 顆（含元素石），或場上有 F001 時持有 6 顆
+- **THEN** 前者召喚、賣牌、結束回合都被拒絕，丟到 4 顆後恢復；後者不受限
+
+### Requirement: 撤銷召喚
+
+把場上的牌收回手牌時，若是本回合召喚的牌，系統 SHALL 退還召喚時付出的石頭；前幾回合召喚的牌 SHALL 不退。
+
+#### Scenario: 本回合召喚（UNDO-1）
+
+- **WHEN** 召喚後在同回合收回
+- **THEN** 牌回到手牌，付出的石頭退回
+
+#### Scenario: 前幾回合召喚（UNDO-2）
+
+- **WHEN** 收回前幾回合召喚的牌
+- **THEN** 牌回到手牌，石頭不變
 
 ### Requirement: 缺口：被拒絕的結束仍清掉捕捉的牌
 
@@ -168,8 +197,17 @@
 | 場地上限 | ACT-2 | `tests/emulator/current-state.test.ts` | ACT-2 場上數量以回合數為上限 | 已驗 |
 | 召喚付費 | ACT-3 | `tests/emulator/current-state.test.ts` | ACT-3 召喚要付卡片費用的石頭；石頭不夠就拒絕且不動任何狀態 | 已驗 |
 | 召喚付費 | ACT-3b | `tests/emulator/current-state.test.ts` | ACT-3b 付款湊不剛好時溢付最少，不找零 | 已驗 |
-| 召喚付費 | — | `src/lib/__tests__/stone-payment.test.ts` | selectStonePayment、applyStonePayment | 已驗 |
-| 缺口：石頭沒有取用限制 | ACT-4 | `tests/emulator/current-state.test.ts` | ACT-4 缺口：任何人隨時能拿石頭，且可超過 4 顆 | 已驗 |
+| 召喚付費 | COST-1..4 | `tests/emulator/rule-fixes.test.ts` | COST-1 至 COST-4（飛馬、駿鷹降費與疊加） | 已驗 |
+| 召喚付費 | — | `src/lib/__tests__/stone-payment.test.ts` | selectStonePayment、applyStonePayment、refundStonePayment | 已驗 |
+| 召喚付費 | — | `src/lib/__tests__/card-rules.test.ts` | effectiveSummonCost | 已驗 |
+| 石頭上限 | ACT-4 | `tests/emulator/current-state.test.ts` | ACT-4 只有輪到的玩家能在行動階段拿石頭，最多拿到上限 4 顆 | 已驗 |
+| 石頭上限 | LIMIT-1 | `tests/emulator/rule-fixes.test.ts` | LIMIT-1 未超過上限時不能手動丟石頭（召喚費用由系統扣，不會重複扣） | 已驗 |
+| 石頭上限 | LIMIT-2 | `tests/emulator/rule-fixes.test.ts` | LIMIT-2 超過 4 顆時，召喚、賣牌、結束回合都被擋；丟到 4 顆後恢復 | 已驗 |
+| 石頭上限 | LIMIT-3 | `tests/emulator/rule-fixes.test.ts` | LIMIT-3 屬性石也算顆數 | 已驗 |
+| 石頭上限 | LIMIT-4 | `tests/emulator/rule-fixes.test.ts` | LIMIT-4 場上有赫斯提亞 F001 時上限 6 顆 | 已驗 |
+| 石頭上限 | — | `src/lib/__tests__/card-rules.test.ts` | countStones、stoneLimit、excessStones | 已驗 |
+| 撤銷召喚 | UNDO-1 | `tests/emulator/rule-fixes.test.ts` | UNDO-1 同回合把剛召喚的牌收回手牌，退還付出的石頭 | 已驗 |
+| 撤銷召喚 | UNDO-2 | `tests/emulator/rule-fixes.test.ts` | UNDO-2 前幾回合召喚的牌收回手牌，不退石頭 | 已驗 |
 | 缺口：被拒絕的結束仍清掉捕捉的牌 | ACT-5 | `tests/emulator/current-state.test.ts` | ACT-5 缺口：非自己回合按結束會被拒絕，但捕捉的牌已經不見 | 已驗 |
 | 缺口：翻面先改分再失敗 | ACT-6 | `tests/emulator/current-state.test.ts` | ACT-6 缺口：翻面改了分數後才丟出寫入錯誤 | 已驗 |
 | 結算待處理牌 | RES-1 | `tests/emulator/current-state.test.ts` | RES-1 場上都有牌時，列出已實作的結算牌；未處理完不能結束 | 已驗 |
@@ -185,6 +223,10 @@
 | 4 人完整對局 | FULL-1 | `tests/emulator/full-game.test.ts` | FULL-1 打滿 10 回合後結束，牌數守恆，召喚有扣石頭 | 已驗 |
 
 - ROUND-3、ROUND-4、RES-5 直接把狀態設為結算來推進；FULL-1 從開局只透過服務方法打完一局，打法固定，不涵蓋各牌效果的選擇。
-- 降低召喚費用的效果在多人召喚付款中沒有套用，未測。
+- 只套用 A002、A006 兩張降費牌；免費召喚（D001、E001 的 FREE_SUMMON）與擴充牌 DLC_F006 的 REDUCE_COST 沒有實作。
+- 付款組合由系統自動選，玩家不能指定要付哪些石頭。
+- 拿石頭與退款不扣減銀行庫存。
+- 撤銷召喚不回復召喚當下觸發的效果。
+- 原版放逐要付回合數的石頭，目前免費。
 - 有牌被退回牌庫時，卡住的回合可能不同，未測。
 - `returnFieldCardToHand`、`discardFieldCard` 的回合限制只讀過程式，未測。

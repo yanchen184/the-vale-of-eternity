@@ -11,10 +11,11 @@ import { getAllBaseCards, getBaseCardById } from '@/data/cards'
 import type { CardInstance, CardTemplate, CardEffect } from '@/types/cards'
 import { CardLocation, StoneType, Element, EffectType, EffectTrigger } from '@/types/cards'
 import { effectProcessor, EffectProcessor, type EffectContext } from './effect-processor'
-import { scoreCalculator, type ScoreBreakdown } from './score-calculator'
 import { type PlayerColor, getColorByIndex } from '@/types/player-color'
 import type { ScoreHistoryEntry } from '@/types/game'
-import { selectStonePayment, applyStonePayment } from '@/lib/stone-payment'
+import { selectStonePayment, applyStonePayment, refundStonePayment, type StoneCounts } from '@/lib/stone-payment'
+import { countStones, effectiveSummonCost, excessStones, stoneLimit } from '@/lib/card-rules'
+import { rankFinalStandings, type FinalRankingInput, type FinalStanding } from '@/lib/final-ranking'
 import { drawCards, locationUpdatesForDraw, shouldEndGame } from './round-transition'
 
 // ============================================
@@ -276,6 +277,13 @@ export interface CardInstanceData extends Omit<CardInstance, 'effects'> {
   acquiredViaHunting?: boolean
   /** Whether this card's ON_SCORE effect has been activated this round (stops breathing animation) */
   hasActivatedEffect?: boolean
+  /** 召喚時付出的石頭；同回合撤銷召喚時退還 */
+  summonPayment?: SummonPayment | null
+}
+
+export interface SummonPayment {
+  round: number
+  stones: StoneCounts
 }
 
 // ============================================
@@ -1302,7 +1310,16 @@ export class MultiplayerGameService {
     }
 
     const tamedCard: CardInstanceData = cardSnapshot.val()
-    const cardCost = tamedCard.cost ?? getBaseCardById(tamedCard.cardId)?.cost ?? 0
+    const fieldCards = await this.loadFieldTemplates(gameId, currentField)
+    this.assertStonesWithinLimit(player.stones, fieldCards)
+
+    const template = getBaseCardById(tamedCard.cardId)
+    const baseCost = tamedCard.cost ?? template?.cost ?? 0
+    const cardCost = effectiveSummonCost(
+      { element: tamedCard.element ?? template?.element },
+      baseCost,
+      fieldCards
+    )
     const currentStones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
     const payment = selectStonePayment(currentStones, cardCost)
     if (!payment) {
@@ -1311,12 +1328,14 @@ export class MultiplayerGameService {
 
     const updatedHand = currentHand.filter(id => id !== cardInstanceId)
     const updatedField = [...currentField, cardInstanceId]
+    const summonPayment: SummonPayment = { round: game.currentRound, stones: payment }
 
     await update(ref(database, `games/${gameId}`), {
       [`players/${playerId}/hand`]: updatedHand,
       [`players/${playerId}/field`]: updatedField,
       [`players/${playerId}/stones`]: applyStonePayment(currentStones, payment),
       [`cards/${cardInstanceId}/location`]: CardLocation.FIELD,
+      [`cards/${cardInstanceId}/summonPayment`]: summonPayment,
     })
 
     console.log(`[MultiplayerGame] Player ${playerId} tamed card ${cardInstanceId}, paid`, payment)
@@ -1458,6 +1477,11 @@ export class MultiplayerGameService {
       e => e.type === EffectType.PUT_ON_DECK_TOP
     )
 
+    const refund = card.summonPayment?.round === game.currentRound ? card.summonPayment.stones : null
+    const stonesAfterRefund = refund
+      ? refundStonePayment({ ...EMPTY_STONE_POOL, ...(player.stones || {}) }, refund)
+      : null
+
     console.log(`[MultiplayerGame] 🔍 Has PUT_ON_DECK_TOP effect:`, hasDeckTopEffect)
     console.log(`[MultiplayerGame] 🔍 EffectType.PUT_ON_DECK_TOP value:`, EffectType.PUT_ON_DECK_TOP)
 
@@ -1471,11 +1495,13 @@ export class MultiplayerGameService {
 
       await update(ref(database, `games/${gameId}/players/${playerId}`), {
         field: updatedField,
+        ...(stonesAfterRefund ? { stones: stonesAfterRefund } : {}),
       })
 
       await update(ref(database, `games/${gameId}/cards/${cardInstanceId}`), {
         location: CardLocation.DECK,
         ownerId: null,
+        summonPayment: null,
       })
 
       // Add to top of deck (unshift to beginning of array)
@@ -1496,10 +1522,12 @@ export class MultiplayerGameService {
       await update(ref(database, `games/${gameId}/players/${playerId}`), {
         hand: updatedHand,
         field: updatedField,
+        ...(stonesAfterRefund ? { stones: stonesAfterRefund } : {}),
       })
 
       await update(ref(database, `games/${gameId}/cards/${cardInstanceId}`), {
         location: CardLocation.HAND,
+        summonPayment: null,
       })
 
       console.log(`[MultiplayerGame] Player ${playerId} returned card ${cardInstanceId} to hand`)
@@ -1542,6 +1570,7 @@ export class MultiplayerGameService {
     }
 
     const player: PlayerState = playerSnapshot.val()
+    await this.assertPlayerWithinStoneLimit(gameId, player)
 
     // Ensure hand array exists
     if (!player.hand || !Array.isArray(player.hand)) {
@@ -1774,6 +1803,7 @@ export class MultiplayerGameService {
     }
 
     const player: PlayerState = playerSnapshot.val()
+    await this.assertPlayerWithinStoneLimit(gameId, player)
 
     // Ensure currentDrawnCards array exists
     const currentDrawnCards = Array.isArray(player.currentDrawnCards) ? player.currentDrawnCards : []
@@ -1849,6 +1879,7 @@ export class MultiplayerGameService {
     }
 
     const player: PlayerState = playerSnapshot.val()
+    await this.assertPlayerWithinStoneLimit(gameId, player)
 
     // Ensure currentDrawnCards array exists
     const currentDrawnCards = Array.isArray(player.currentDrawnCards) ? player.currentDrawnCards : []
@@ -2347,6 +2378,8 @@ export class MultiplayerGameService {
    * Pass turn (Action Phase)
    */
   async passTurn(gameId: string, playerId: string): Promise<void> {
+    await this.assertPlayerWithinStoneLimit(gameId, playerId)
+
     // Clear currentDrawnCards when player ends their turn
     await update(ref(database, `games/${gameId}/players/${playerId}`), {
       currentDrawnCards: [],
@@ -2886,6 +2919,8 @@ export class MultiplayerGameService {
    * Moves to next player's resolution, or starts next round if all done
    */
   async finishResolution(gameId: string, playerId: string): Promise<void> {
+    await this.assertPlayerWithinStoneLimit(gameId, playerId)
+
     await runTransaction(ref(database, `games/${gameId}`), (game: GameRoom | null) => {
       if (!game) return game
 
@@ -3028,38 +3063,23 @@ export class MultiplayerGameService {
   }
 
   /**
-   * Calculate final scores (when game ends)
+   * 最終名次：分數為計分軌累積分數，同分比場上生物數；不寫入資料庫。
    */
-  async calculateFinalScores(gameId: string): Promise<ScoreBreakdown[]> {
-    // Get all players
+  async calculateFinalScores(gameId: string): Promise<FinalStanding<FinalRankingInput & { name: string }>[]> {
     const playersSnapshot = await get(ref(database, `games/${gameId}/players`))
     if (!playersSnapshot.exists()) {
       throw new Error('No players found')
     }
 
-    const allPlayers = playersSnapshot.val()
-
-    // Get all cards
-    const cardsSnapshot = await get(ref(database, `games/${gameId}/cards`))
-    if (!cardsSnapshot.exists()) {
-      throw new Error('No cards found')
-    }
-
-    const allCards = cardsSnapshot.val()
-
-    // Calculate scores
-    const scores = scoreCalculator.calculateAllScores(allPlayers, allCards)
-
-    // Update player scores in database
-    for (const scoreBreakdown of scores) {
-      await update(ref(database, `games/${gameId}/players/${scoreBreakdown.playerId}`), {
-        score: scoreBreakdown.totalScore,
-      })
-    }
-
-    console.log(`[MultiplayerGame] Final scores calculated for game ${gameId}:`, scores)
-
-    return scores
+    const allPlayers: Record<string, PlayerState> = playersSnapshot.val()
+    return rankFinalStandings(
+      Object.entries(allPlayers).map(([playerId, player]) => ({
+        playerId,
+        name: player.name,
+        score: player.score ?? 0,
+        summonedCount: Array.isArray(player.field) ? player.field.length : 0,
+      }))
+    )
   }
 
   /**
@@ -3117,91 +3137,104 @@ export class MultiplayerGameService {
   }
 
   /**
-   * Take a coin from the bank
+   * 手動從銀行拿 1 顆石頭（用於尚未自動化的牌效果）。
+   * 只限輪到的玩家在行動或結算階段，且拿完不可超過石頭上限。
    */
   async takeCoinFromBank(
     gameId: string,
     playerId: string,
     coinType: StoneType
   ): Promise<void> {
-    await runTransaction(ref(database, `games/${gameId}`), (game: GameRoom | null) => {
-      if (!game) return game
+    const gameSnapshot = await get(ref(database, `games/${gameId}`))
+    if (!gameSnapshot.exists()) {
+      throw new Error('Game not found')
+    }
+    const game: GameRoom = gameSnapshot.val()
 
-      // Check if bank has the coin
-      if (!game.bankCoins || game.bankCoins[coinType] <= 0) {
-        throw new Error(`Bank does not have ${coinType} coins`)
-      }
+    if (game.status !== 'ACTION' && game.status !== 'RESOLUTION') {
+      throw new Error('Not in action or resolution phase')
+    }
+    if (game.playerIds[game.currentPlayerIndex] !== playerId) {
+      throw new Error('Not your turn')
+    }
 
-      // Decrease bank coins
-      game.bankCoins[coinType] -= 1
-      game.updatedAt = Date.now()
-
-      return game
-    })
-
-    // Increase player coins
     const playerSnapshot = await get(ref(database, `games/${gameId}/players/${playerId}`))
     if (!playerSnapshot.exists()) {
       throw new Error('Player not found')
     }
-
     const player: PlayerState = playerSnapshot.val()
-    const updatedStones = { ...player.stones }
-    updatedStones[coinType] = (updatedStones[coinType] || 0) + 1
+
+    const updatedStones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
+    updatedStones[coinType] += 1
+    const fieldCards = await this.loadFieldTemplates(gameId, Array.isArray(player.field) ? player.field : [])
+    const limit = stoneLimit(fieldCards)
+    if (countStones(updatedStones) > limit) {
+      throw new Error(`石頭最多 ${limit} 顆，不能再拿`)
+    }
 
     await update(ref(database, `games/${gameId}/players/${playerId}`), {
       stones: updatedStones,
     })
-
-    console.log(`[MultiplayerGame] Player ${playerId} took ${coinType} coin from bank`)
   }
 
   /**
-   * Return a coin to the bank
-   * Bank has unlimited capacity, so we always accept coins back
+   * 丟回 1 顆石頭到銀行。只在持有顆數超過上限時可用，由玩家選擇丟哪一顆。
+   * 召喚費用由 tameCard 自動扣除，不經過這裡。
    */
   async returnCoinToBank(
     gameId: string,
     playerId: string,
     coinType: StoneType
   ): Promise<void> {
-    // Get player state
     const playerSnapshot = await get(ref(database, `games/${gameId}/players/${playerId}`))
     if (!playerSnapshot.exists()) {
       throw new Error('Player not found')
     }
 
     const player: PlayerState = playerSnapshot.val()
-
-    // Check if player has the coin
-    if (!player.stones || player.stones[coinType] <= 0) {
+    const stones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
+    if (stones[coinType] <= 0) {
       throw new Error(`Player does not have ${coinType} coins`)
     }
 
-    // Decrease player coins
-    const updatedStones = { ...player.stones }
-    updatedStones[coinType] -= 1
+    const fieldCards = await this.loadFieldTemplates(gameId, Array.isArray(player.field) ? player.field : [])
+    const limit = stoneLimit(fieldCards)
+    if (excessStones(stones, limit) === 0) {
+      throw new Error(`石頭未超過上限 ${limit} 顆，不能丟回銀行；召喚費用會自動扣除`)
+    }
 
     await update(ref(database, `games/${gameId}/players/${playerId}`), {
-      stones: updatedStones,
+      stones: { ...stones, [coinType]: stones[coinType] - 1 },
     })
+  }
 
-    // Increase bank coins (bank has unlimited capacity)
-    await runTransaction(ref(database, `games/${gameId}`), (game: GameRoom | null) => {
-      if (!game) return game
+  /** 場上牌對應的牌面資料（找不到的略過） */
+  private async loadFieldTemplates(gameId: string, fieldIds: readonly string[]): Promise<CardTemplate[]> {
+    if (fieldIds.length === 0) return []
+    const cardsSnapshot = await get(ref(database, `games/${gameId}/cards`))
+    const cards: Record<string, CardInstanceData> = cardsSnapshot.exists() ? cardsSnapshot.val() : {}
+    return fieldIds
+      .map(id => getBaseCardById(cards[id]?.cardId ?? ''))
+      .filter((card): card is CardTemplate => !!card)
+  }
 
-      if (!game.bankCoins) {
-        game.bankCoins = { ONE: 999, THREE: 999, SIX: 999, WATER: 0, FIRE: 0, EARTH: 0, WIND: 0 }
-      }
+  private assertStonesWithinLimit(stones: StonePool | undefined, fieldCards: readonly CardTemplate[]): void {
+    const limit = stoneLimit(fieldCards)
+    const excess = excessStones(stones, limit)
+    if (excess > 0) {
+      throw new Error(`石頭超過上限 ${limit} 顆，請先丟回 ${excess} 顆`)
+    }
+  }
 
-      // Bank has unlimited coins - just add it back
-      game.bankCoins[coinType] = (game.bankCoins[coinType] || 0) + 1
-      game.updatedAt = Date.now()
-
-      return game
-    })
-
-    console.log(`[MultiplayerGame] Player ${playerId} returned ${coinType} coin to bank`)
+  private async assertPlayerWithinStoneLimit(gameId: string, playerOrId: PlayerState | string): Promise<void> {
+    let player: PlayerState | null = typeof playerOrId === 'string' ? null : playerOrId
+    if (!player) {
+      const snapshot = await get(ref(database, `games/${gameId}/players/${playerOrId}`))
+      if (!snapshot.exists()) return
+      player = snapshot.val() as PlayerState
+    }
+    const fieldCards = await this.loadFieldTemplates(gameId, Array.isArray(player.field) ? player.field : [])
+    this.assertStonesWithinLimit(player.stones, fieldCards)
   }
 
   /**

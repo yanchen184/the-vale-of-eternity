@@ -59,6 +59,15 @@ import { getBaseCardById } from '@/data/cards'
 import { type PlayerColor, PLAYER_COLORS } from '@/types/player-color'
 import { createEmptyStonePool, type StonePool } from '@/types/game'
 import { StoneType } from '@/types/cards'
+import type { FinalStanding } from '@/lib/final-ranking'
+import { stoneLimit } from '@/lib/card-rules'
+
+/** 與 index.css 的 .hand-panel--* 高度相同，讓固定在底部的手牌面板不蓋住可捲動內容的最後一段 */
+const HAND_PANEL_INSET = {
+  minimized: { body: 'pb-12 lg:pb-0', main: 'lg:pb-12' },
+  standard: { body: 'pb-[380px] lg:pb-0', main: 'lg:pb-[380px]' },
+  expanded: { body: 'pb-[640px] lg:pb-0', main: 'lg:pb-[640px]' },
+} as const
 
 // ============================================
 // TYPES
@@ -242,7 +251,7 @@ export function MultiplayerGame() {
   const [showScoreModal, setShowScoreModal] = useState(false)
   const [showAllFieldsModal, setShowAllFieldsModal] = useState(false)
   const [showSanctuaryModal, setShowSanctuaryModal] = useState(false)
-  const [scores, setScores] = useState<{ playerId: string; name: string; score: number }[]>([])
+  const [scores, setScores] = useState<(FinalStanding & { name: string })[]>([])
   // cardScale removed - now using FixedHandPanel with自適應 sizing
   const [handViewMode, setHandViewMode] = useState<'minimized' | 'standard' | 'expanded'>('standard')
   // Resolution phase modal state (v6.13.0)
@@ -502,23 +511,16 @@ export function MultiplayerGame() {
 
     try {
       play(SoundType.GAME_END)
-      const finalScores = await multiplayerGameService.calculateFinalScores(gameId)
-      const scoreList = finalScores.map((s) => ({
-        playerId: s.playerId,
-        name: players.find((p) => p.playerId === s.playerId)?.name ?? 'Unknown',
-        score: s.totalScore,
-      }))
-      scoreList.sort((a, b) => b.score - a.score)
+      const scoreList = await multiplayerGameService.calculateFinalScores(gameId)
       setScores(scoreList)
       setShowGameOverModal(true)
-      // Play victory sound if current player is the winner
-      if (scoreList[0]?.playerId === playerId) {
+      if (scoreList.some((s) => s.rank === 1 && s.playerId === playerId)) {
         setTimeout(() => play(SoundType.VICTORY), 500)
       }
     } catch (err) {
       console.error('[MultiplayerGame] Error calculating scores:', err)
     }
-  }, [gameId, players, play, playerId])
+  }, [gameId, play, playerId])
 
   // Convert card data to CardInstance format
   const convertToCardInstance = useCallback(
@@ -695,6 +697,13 @@ export function MultiplayerGame() {
   const hasSelectedCard = useMemo(() => {
     return mySelectedCardId !== null
   }, [mySelectedCardId])
+
+  const currentPlayerStoneLimit = useMemo(() => {
+    const fieldTemplates = (currentPlayer?.field ?? [])
+      .map(id => cards[id] && getBaseCardById(cards[id].cardId))
+      .filter((template): template is NonNullable<typeof template> => Boolean(template))
+    return stoneLimit(fieldTemplates)
+  }, [currentPlayer?.field, cards])
 
   // Player data for sidebar
   const playersSidebarData = useMemo((): PlayerSidebarData[] => {
@@ -2256,6 +2265,33 @@ export function MultiplayerGame() {
     <>
       <GameLayout
         testId="multiplayer-game"
+        bodyClassName={HAND_PANEL_INSET[handViewMode].body}
+        dock={
+          <>
+            <div className="w-full lg:fixed lg:bottom-4 lg:left-4 lg:z-50 lg:w-72">
+              <ActionLog
+                logs={gameRoom.actionLog || []}
+                playerColors={playerColors}
+                maxLogs={50}
+              />
+            </div>
+
+            <div className="self-end lg:fixed lg:bottom-4 lg:right-4 lg:z-50">
+              <button
+                type="button"
+                onClick={() => setShowMarketDiscardModal(true)}
+                className="flex items-center gap-2 px-4 py-3 rounded-lg bg-purple-600/90 border-2 border-purple-400/50 hover:bg-purple-500 hover:border-purple-300 hover:scale-105 active:scale-95 transition-all duration-200 shadow-xl"
+                data-testid="discard-pile-button"
+              >
+                <span className="text-sm font-semibold text-white">🗑️ 棄置牌堆</span>
+                <div className="flex items-center gap-1 bg-white/20 px-2 py-1 rounded-full">
+                  <span className="text-sm text-amber-300 font-bold">{discardedCards.length}</span>
+                  <span className="text-xs text-white">張</span>
+                </div>
+              </button>
+            </div>
+          </>
+        }
         header={
           <GameHeader
             roomCode={gameRoom.roomCode}
@@ -2319,17 +2355,13 @@ export function MultiplayerGame() {
               playerCoins: p.stones || createEmptyStonePool(),
             }))}
             currentPlayerId={playerId ?? ''}
-            currentPlayerStoneLimit={
-              // Simple check: base limit is 4
-              // Check if field contains Hestia (F001) to add +2
-              4 + ((currentPlayer?.field?.some(id => id.startsWith('F001-')) ? 2 : 0))
-            }
+            currentPlayerStoneLimit={currentPlayerStoneLimit}
             unprocessedActionCards={currentPlayer?.currentDrawnCards?.length || 0}
           />
         }
         scoreBar={null}
         mainContent={
-          <div className="w-full h-full overflow-auto custom-scrollbar">
+          <div className={cn('w-full h-full overflow-auto custom-scrollbar', HAND_PANEL_INSET[handViewMode].main)}>
             {/* Hunting Phase - Card Selection with Artifact Selection at Bottom (v5.11.0) */}
             {/* Seven-League Boots integration added in v5.22.0 */}
             {gameRoom.status === 'HUNTING' && (
@@ -2707,24 +2739,26 @@ export function MultiplayerGame() {
         <div className="text-center py-4">
           <h3 className="text-2xl font-bold text-vale-400 mb-6">最終分數</h3>
           <div className="space-y-3 mb-6">
-            {scores.map((player, index) => (
+            {scores.map((player) => (
               <div
                 key={player.playerId}
+                data-testid={`final-standing-${player.playerId}`}
                 className={cn(
                   'flex items-center justify-between p-4 rounded-lg',
-                  index === 0
+                  player.rank === 1
                     ? 'bg-amber-900/30 border border-amber-500'
                     : 'bg-slate-700/50 border border-slate-600'
                 )}
               >
                 <div className="flex items-center gap-3">
                   <span
+                    data-testid="final-rank"
                     className={cn(
                       'w-8 h-8 rounded-full flex items-center justify-center font-bold',
-                      index === 0 ? 'bg-amber-500 text-amber-900' : 'bg-slate-600 text-slate-300'
+                      player.rank === 1 ? 'bg-amber-500 text-amber-900' : 'bg-slate-600 text-slate-300'
                     )}
                   >
-                    {index + 1}
+                    {player.rank}
                   </span>
                   <span
                     className={cn(
@@ -2736,7 +2770,10 @@ export function MultiplayerGame() {
                     {player.playerId === playerId && ' (你)'}
                   </span>
                 </div>
-                <span className="text-2xl font-bold text-amber-400">{player.score}</span>
+                <div className="text-right">
+                  <span className="text-2xl font-bold text-amber-400" data-testid="final-score">{player.score}</span>
+                  <div className="text-xs text-slate-400">場上 {player.summonedCount} 隻</div>
+                </div>
               </div>
             ))}
           </div>
@@ -3002,31 +3039,6 @@ export function MultiplayerGame() {
         externalViewMode={handViewMode}
         onViewModeChange={setHandViewMode}
       />
-
-      {/* Action Log - Fixed position in bottom-left */}
-      <div className="fixed bottom-4 left-4 z-50 w-96">
-        <ActionLog
-          logs={gameRoom.actionLog || []}
-          playerColors={playerColors}
-          maxLogs={50}
-        />
-      </div>
-
-      {/* Discard Pile Button - Fixed position in bottom-right */}
-      <div className="fixed bottom-4 right-4 z-50">
-        <button
-          type="button"
-          onClick={() => setShowMarketDiscardModal(true)}
-          className="flex items-center gap-2 px-4 py-3 rounded-lg bg-purple-600/90 border-2 border-purple-400/50 hover:bg-purple-500 hover:border-purple-300 hover:scale-105 active:scale-95 transition-all duration-200 shadow-xl"
-          data-testid="discard-pile-button"
-        >
-          <span className="text-sm font-semibold text-white">🗑️ 棄置牌堆</span>
-          <div className="flex items-center gap-1 bg-white/20 px-2 py-1 rounded-full">
-            <span className="text-sm text-amber-300 font-bold">{discardedCards.length}</span>
-            <span className="text-xs text-white">張</span>
-          </div>
-        </button>
-      </div>
 
       {/* Lightning Effect - v6.14.0 (for ON_TAME effects like Ifrit) */}
       <LightningEffect
