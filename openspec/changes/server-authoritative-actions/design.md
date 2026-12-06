@@ -73,7 +73,8 @@ CI 的 emulator 工作安裝並建置 `functions/` 後兩者都跑。
 ## 仍未處理
 
 - 直接寫入模式（現行正式設定）的規則仍允許成員寫入自己的玩家節點，直接改資料庫的分數不會被擋；只有伺服器模式的規則擋得住（SRV-1）。
-- 需要玩家選擇的卡牌效果尚未自動結算，清單見 `openspec/specs/card-effects/spec.md`。
+- 需要玩家選擇的卡牌效果，其選擇在直接寫入模式下只由玩家端的交易驗證，改過的用戶端可以略過；伺服器模式才由 `gameAction` 驗證（同 SRV-1）。
+- A005、A008、D008、W011、D003～D006 的選擇仍未自動結算，原因見 `openspec/specs/card-effects/spec.md`。
 - `takeCoinFromBank`、`returnFieldCardToHand`、`takeCardFromMarketDiscard`、`toggleZoneBonus` 仍是玩家可呼叫的手動功能。
 - `addActionLog`、`triggerLightningEffect` 的顯示文字由用戶端提供，伺服器不檢查內容。
 - 頁面開發測試面板（只在 `npm run dev`）仍直接寫資料庫，伺服器模式不顯示。

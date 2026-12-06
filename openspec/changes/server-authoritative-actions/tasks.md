@@ -6,7 +6,8 @@
 - [x] 1.2 召喚效果由 `tameCard` 依 `src/lib/card-scoring.ts` 在交易內計算，伺服器模式在函式內執行；`effect-processor.ts` 只剩開發測試面板使用
 - [x] 1.3 `artifact-processor.ts` 只由 `useArtifact` 服務方法呼叫；`game-log-service.ts` 沒有呼叫端
 - [x] 1.4 移除 `adjustPlayerScore`、`togglePlayerFlip`；分數由 `src/lib/card-scoring.ts` 自動計算，翻面由分數推得
-- [ ] 1.5 需要玩家選擇的卡牌效果自動結算（清單見 `openspec/specs/card-effects/spec.md`）
+- [x] 1.5 需要玩家選擇的卡牌效果：W010、E005、E011、D007、F013、F014、W007、E003、E007、E010、E012 由 `tameCard`、`processResolutionCard` 依 `src/lib/choice-effects.ts` 驗證並結算
+- [ ] 1.6 牌面不足以決定做法的選擇效果（A005、A008、D008、W011、D003～D006，原因見 `openspec/specs/card-effects/spec.md`）
 
 ## 2. 函式與規則（emulator 驗證）
 

@@ -266,7 +266,7 @@ describe('結算與回合', () => {
   })
 
   it('ROUND-1 全員結束後進下一回合，先手往下一位', async () => {
-    const { gameId } = await reachResolution('E001', 'E003')
+    const { gameId } = await reachResolution('E001', 'E006')
     await service.finishResolution(gameId, 'p0')
     await service.finishResolution(gameId, 'p1')
     const game = await readGame(gameId)
@@ -280,7 +280,7 @@ describe('結算與回合', () => {
     ['passTurn', 4, 60, 'ENDED', 4],
     ['finishResolution', 9, 59, 'HUNTING', 10],
   ] as const)('ROUND-2 %s：第 %i 回合、最高 %i 分 → %s', async (advance, round, score, status, endRound) => {
-    const { gameId } = await reachResolution('E001', 'E003')
+    const { gameId } = await reachResolution('E001', 'E006')
     await arrange(gameId, { currentRound: round, 'players/p0/score': score, 'players/p1/score': 2 })
     await service[advance](gameId, 'p0')
     await service[advance](gameId, 'p1')

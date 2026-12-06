@@ -6,6 +6,7 @@ import {
   gameIdOf,
   openPlayer,
   playStep,
+  processNextResolutionCard,
   roomUrl,
   shot,
   startGame,
@@ -60,6 +61,11 @@ async function playToResolution(browser: Browser, viewport?: Viewport): Promise<
     await page.getByTitle('結束你的回合').click()
   }
   await expect(host.getByTestId('finish-resolution-btn')).toBeVisible()
+  const gameId = gameIdOf(host)
+  const room = await fetchRoom(host.request, gameId)
+  const hostId = room.playerIds[room.currentPlayerIndex]
+  expect(hostId).toBe(room.playerIds[0])
+  for (let i = 0; i < 5 && (await processNextResolutionCard(host, host.request, gameId, hostId)); i++);
   await shot(host, '4-resolution')
   return [host, guest]
 }

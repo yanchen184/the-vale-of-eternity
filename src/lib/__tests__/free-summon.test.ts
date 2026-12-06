@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { getBaseCardById } from '@/data/cards'
-import { freeSummonOptions, freeSummonTargets, resolveFreeSummon, type FreeSummonCard } from '../free-summon'
+import { freeSummonChainEnd, freeSummonOptions, freeSummonTargets, resolveFreeSummon, type FreeSummonCard } from '../free-summon'
 
 /** instanceId 用「牌號-序號」，牌面資料由牌號查 */
 const cardOf = (instanceId: string): FreeSummonCard | undefined => getBaseCardById(instanceId.split('-')[0])
@@ -67,6 +67,22 @@ describe('幼年森靈 E001：棄 1 張手牌，免費召喚另 1 張', () => {
   })
 })
 
+describe('目標的其他即時效果無法完成時不能選', () => {
+  const zones = { hand: ['D007-0', 'D002-0'], field: ['D001-0'] }
+  const d007NeedsOther = (id: string, z: { field: readonly string[] }) => !id.startsWith('D007') || z.field.length > 1
+
+  it('instantOk 回傳 false 的目標從選項中移除；沒有剩下的目標時回傳 null', () => {
+    expect(freeSummonOptions('D001-0', zones, 2, cardOf, d007NeedsOther)?.targets).toEqual(['D002-0'])
+    expect(freeSummonTargets('D001-0', zones, 2, cardOf, undefined, d007NeedsOther)).toEqual(['D002-0'])
+    expect(freeSummonOptions('D001-0', { hand: ['D007-0'], field: ['D001-0'] }, 2, cardOf, d007NeedsOther)).toBeNull()
+  })
+
+  it('resolveFreeSummon 拒絕 instantOk 不通過的目標', () => {
+    expect(() => resolveFreeSummon('D001-0', zones, 2, cardOf, { targetId: 'D007-0' }, d007NeedsOther)).toThrow('不能免費召喚')
+    expect(resolveFreeSummon('D001-0', zones, 2, cardOf, { targetId: 'D002-0' }, d007NeedsOther).field).toEqual(['D002-0'])
+  })
+})
+
 describe('連鎖無法完成的目標不能選（fr:365、art:52）', () => {
   it('幼年森靈：手牌只剩龍蛋和非龍卡時，龍蛋不是可召喚的目標', () => {
     const zones = { hand: ['D001-0', 'F001-0'], field: ['E001-0'] }
@@ -91,5 +107,22 @@ describe('連鎖無法完成的目標不能選（fr:365、art:52）', () => {
     const zones = { hand: ['D001-0', 'D001-1'], field: ['E001-0'] }
     expect(freeSummonOptions('E001-0', zones, 2, cardOf)).toBeNull()
     expect(() => resolveFreeSummon('E001-0', zones, 2, cardOf, undefined)).toThrow('不能召喚這張牌')
+  })
+})
+
+describe('freeSummonChainEnd：照選擇走完連鎖後最後上場的牌', () => {
+  it('沒有選擇時就是剛召喚的牌本身', () => {
+    const zones = { hand: ['F001-1'], field: ['D001-1'] }
+    expect(freeSummonChainEnd('D001-1', zones, undefined)).toEqual({ lastId: 'D001-1', zones })
+  })
+
+  it('E001 棄手牌召喚 D001，D001 再棄自己召喚 D002', () => {
+    const zones = { hand: ['F001-1', 'D001-1', 'D002-1'], field: ['E001-1'] }
+    const end = freeSummonChainEnd('E001-1', zones, {
+      targetId: 'D001-1',
+      discardId: 'F001-1',
+      then: { targetId: 'D002-1' },
+    })
+    expect(end).toEqual({ lastId: 'D002-1', zones: { hand: [], field: ['E001-1', 'D002-1'] } })
   })
 })

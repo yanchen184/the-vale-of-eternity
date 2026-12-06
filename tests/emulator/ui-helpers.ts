@@ -2,7 +2,8 @@
 import { writeFileSync } from 'node:fs'
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 import { getCardById as getBaseCardById } from '@/data/cards/base-cards'
-import { freeSummonEffect, freeSummonOptions, type SummonZones } from '@/lib/free-summon'
+import { CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, instantChoiceAvailable, type ChoiceCardLookup } from '@/lib/choice-effects'
+import { freeSummonEffect, freeSummonOptions, type InstantCheck, type SummonZones } from '@/lib/free-summon'
 
 export interface Viewport {
   width: number
@@ -138,10 +139,22 @@ const templateOf = (room: LiveRoom) => (instanceId: string) => {
   return card ? getBaseCardById(card.cardId) : undefined
 }
 
-/** 免費召喚視窗不管選哪個選項，整條連鎖都能完成；沒有免費召喚效果的牌一律可召喚。 */
-function everyFreeSummonPathCompletes(summonedId: string, zones: SummonZones, maxField: number, cardOf: ReturnType<typeof templateOf>): boolean {
-  if (!freeSummonEffect(cardOf(summonedId))) return true
-  const options = freeSummonOptions(summonedId, zones, maxField, cardOf)
+const choiceLookupOf = (room: LiveRoom): ChoiceCardLookup => instanceId => {
+  const card = room.cards[instanceId]
+  const template = card && getBaseCardById(card.cardId)
+  return template ? { cardId: card.cardId, element: template.element, cost: card.cost, instanceId, name: template.nameTw } : undefined
+}
+
+/** 免費召喚視窗不管選哪個選項，整條連鎖都能完成；連鎖最後一張的選擇型即時效果也要能完成。 */
+function everyFreeSummonPathCompletes(
+  summonedId: string,
+  zones: SummonZones,
+  maxField: number,
+  cardOf: ReturnType<typeof templateOf>,
+  instantOk: InstantCheck
+): boolean {
+  if (!freeSummonEffect(cardOf(summonedId))) return instantOk(summonedId, zones)
+  const options = freeSummonOptions(summonedId, zones, maxField, cardOf, instantOk)
   if (!options) return false
   const discardIds = options.discard === 'HAND_CARD' ? options.discardCandidates : [undefined]
   return discardIds.every(discardId => {
@@ -152,7 +165,7 @@ function everyFreeSummonPathCompletes(summonedId: string, zones: SummonZones, ma
         hand: zones.hand.filter(id => id !== targetId && id !== discarded),
         field: [...zones.field.filter(id => id !== discarded), targetId],
       }
-      return everyFreeSummonPathCompletes(targetId, next, maxField, cardOf)
+      return everyFreeSummonPathCompletes(targetId, next, maxField, cardOf, instantOk)
     })
   })
 }
@@ -179,6 +192,19 @@ async function resolveFreeSummon(page: Page): Promise<void> {
   }
 }
 
+/** 選擇型效果視窗出現時（等最多 timeout），依序點選項直到能確認，然後確認。 */
+export async function resolveChoice(page: Page, timeout = 1500): Promise<boolean> {
+  const modal = page.getByTestId('choice-effect-modal')
+  const shown = await modal.waitFor({ state: 'visible', timeout }).then(() => true, () => false)
+  if (!shown) return false
+  const confirm = modal.getByTestId('choice-confirm')
+  const options = modal.locator('[data-testid^="choice-option-"]')
+  for (let i = 0; i < (await options.count()) && !(await confirm.isEnabled()); i++) await options.nth(i).click()
+  await confirm.click()
+  await expect(modal).toBeHidden()
+  return true
+}
+
 /**
  * 賣第一張剛拿的牌，超過石頭上限先丟石頭，其餘加入手牌；付得起就召喚一張；最後結束回合。
  * 召喚先寫入上場、再寫入即時效果，效果加的石頭可能在按結束時才超量，此時丟掉超量再按一次。
@@ -203,15 +229,19 @@ export async function actionTurn(page: Page, request: APIRequestContext, gameId:
   const me = room.players[playerId]
   const hand = me.hand ?? []
   const field = me.field ?? []
+  const choiceOf = choiceLookupOf(room)
+  const instantOk: InstantCheck = (id, zones) => instantChoiceAvailable(id, zones, choiceOf)
   const affordable = hand.find(id =>
     !CARDS_LEAVING_FIELD_ON_SUMMON.includes(room.cards[id].cardId) &&
     room.cards[id].cost <= coinValue(me.stones) &&
-    everyFreeSummonPathCompletes(id, { hand: hand.filter(h => h !== id), field: [...field, id] }, room.currentRound, templateOf(room))
+    everyFreeSummonPathCompletes(id, { hand: hand.filter(h => h !== id), field: [...field, id] }, room.currentRound, templateOf(room), instantOk)
   )
   if (affordable && (me.field?.length ?? 0) < room.currentRound) {
     await page.locator(`[data-testid="hand-card-${affordable}"]`).click()
     await page.getByRole('button', { name: /召喚/ }).click()
     await resolveFreeSummon(page)
+    const mayChoose = CHOICE_INSTANT_CARD_IDS.includes(room.cards[affordable].cardId) || freeSummonEffect(templateOf(room)(affordable))
+    if (mayChoose) await resolveChoice(page)
     await expect.poll(async () => (await fetchRoom(request, gameId)).players[playerId].hand ?? []).not.toContain(affordable)
     summoned = 1
     await closeScoreModal(page)
@@ -225,15 +255,22 @@ export async function actionTurn(page: Page, request: APIRequestContext, gameId:
   return summoned
 }
 
-export async function resolutionTurn(page: Page, request: APIRequestContext, gameId: string, playerId: string): Promise<void> {
+/** 處理一張未處理的結算牌，回傳是否還有；處理後可能有別張牌變得能發動，所以每張都重讀資料庫。 */
+export async function processNextResolutionCard(page: Page, request: APIRequestContext, gameId: string, playerId: string): Promise<boolean> {
   const room = await fetchRoom(request, gameId)
-  const processed = new Set(room.resolutionState?.processedCards?.[playerId] ?? [])
-  for (const id of room.resolutionState?.pendingCards?.[playerId] ?? []) {
-    if (processed.has(id)) continue
-    await page.getByTestId(`player-field-${playerId}`).getByTestId(`card-compact-${id}`).click()
-    await page.getByTestId('resolution-confirm-button').click()
-    await closeScoreModal(page)
-  }
+  const processed = room.resolutionState?.processedCards?.[playerId] ?? []
+  const id = (room.resolutionState?.pendingCards?.[playerId] ?? []).find(p => !processed.includes(p))
+  if (!id) return false
+  await page.getByTestId(`player-field-${playerId}`).getByTestId(`card-compact-${id}`).click()
+  await page.getByTestId('resolution-confirm-button').click()
+  if (CHOICE_ACTIVE_CARD_IDS.includes(room.cards[id].cardId)) await resolveChoice(page)
+  await expect.poll(async () => (await fetchRoom(request, gameId)).resolutionState?.processedCards?.[playerId] ?? []).toContain(id)
+  await closeScoreModal(page)
+  return true
+}
+
+export async function resolutionTurn(page: Page, request: APIRequestContext, gameId: string, playerId: string): Promise<void> {
+  for (let i = 0; i < 20 && (await processNextResolutionCard(page, request, gameId, playerId)); i++);
   await discardExcess(page)
   await page.getByTestId('finish-resolution-btn').click()
 }

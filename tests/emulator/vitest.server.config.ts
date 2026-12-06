@@ -21,6 +21,7 @@ export default defineConfig({
       'tests/emulator/full-game.test.ts',
       'tests/emulator/current-state.test.ts',
       'tests/emulator/rule-fixes.test.ts',
+      'tests/emulator/choice-effects.test.ts',
       'tests/emulator/server/**/*.test.ts',
     ],
     env: {

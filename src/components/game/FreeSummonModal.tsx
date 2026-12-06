@@ -8,6 +8,7 @@ import {
   freeSummonTargets,
   type FreeSummonCard,
   type FreeSummonChoice,
+  type InstantCheck,
   type SummonZones,
 } from '@/lib/free-summon'
 
@@ -26,6 +27,8 @@ export interface FreeSummonModalProps {
   request: FreeSummonRequest | null
   cardOf: (instanceId: string) => FreeSummonCard | undefined
   viewOf: (instanceId: string) => FreeSummonCardView | undefined
+  /** 目標自己的其他即時效果能否完成；不能完成的目標不列出 */
+  instantOk?: InstantCheck
   onConfirm: (choice: FreeSummonChoice) => void
   onCancel: () => void
 }
@@ -41,27 +44,27 @@ function toChoice(picks: readonly Omit<FreeSummonChoice, 'then'>[]): FreeSummonC
   return rest.length > 0 ? { ...first, then: toChoice(rest) } : { ...first }
 }
 
-function FreeSummonSteps({ request, cardOf, viewOf, onConfirm, onCancel }: FreeSummonModalProps & { request: FreeSummonRequest }) {
+function FreeSummonSteps({ request, cardOf, viewOf, instantOk, onConfirm, onCancel }: FreeSummonModalProps & { request: FreeSummonRequest }) {
   const [step, setStep] = useState<Step>({ summonedId: request.summonedId, zones: request.zones })
   const [picks, setPicks] = useState<Omit<FreeSummonChoice, 'then'>[]>([])
   const [discardId, setDiscardId] = useState<string | undefined>()
 
   const options = useMemo(
-    () => freeSummonOptions(step.summonedId, step.zones, request.maxField, cardOf),
-    [step, request.maxField, cardOf]
+    () => freeSummonOptions(step.summonedId, step.zones, request.maxField, cardOf, instantOk),
+    [step, request.maxField, cardOf, instantOk]
   )
   if (!options) return null
 
   const needsDiscard = options.discard === 'HAND_CARD' && !discardId
   const candidates = needsDiscard
     ? options.discardCandidates
-    : freeSummonTargets(step.summonedId, step.zones, request.maxField, cardOf, discardId)
+    : freeSummonTargets(step.summonedId, step.zones, request.maxField, cardOf, discardId, instantOk)
   const summonedName = viewOf(step.summonedId)?.nameTw ?? ''
 
   const pickTarget = (targetId: string) => {
     const nextPicks = [...picks, { targetId, discardId }]
     const next: Step = { summonedId: targetId, zones: afterFreeSummon(step.summonedId, step.zones, { targetId, discardId }) }
-    if (freeSummonOptions(next.summonedId, next.zones, request.maxField, cardOf)) {
+    if (freeSummonOptions(next.summonedId, next.zones, request.maxField, cardOf, instantOk)) {
       setPicks(nextPicks)
       setStep(next)
       setDiscardId(undefined)

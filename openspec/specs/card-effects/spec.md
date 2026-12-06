@@ -100,6 +100,40 @@
 - **WHEN** 貝爾芬格與飛馬同在場時召喚費用 5 的 D002
 - **THEN** 付 4 顆石頭
 
+### Requirement: 需要玩家選擇的效果
+
+召喚 W010、E005、E011、D007，或結算 F013、F014、W007、E003、E007、E010、E012 時，系統 SHALL 先讓玩家選擇，再把選擇和召喚或結算一起送出，並依牌面驗證選擇：不合法的選擇拒絕且不改狀態；即時效果無法完整執行時不能召喚（fr:365–367）；結算效果無法執行時不列入待處理（fr:377–378）。
+
+#### Scenario: 棄手牌得分（CHOICE-1）
+
+- **WHEN** 召喚 E005 並選 1 張手牌
+- **THEN** 該牌進棄牌堆，得到其費用的分數；沒選或選了不在手上的牌時拒絕且不改狀態
+
+#### Scenario: 沒有可選的牌時不能召喚（CHOICE-2）
+
+- **WHEN** 場上沒有其他牌時召喚 D007
+- **THEN** 召喚被拒絕
+
+#### Scenario: 選項不能重複（CHOICE-3）
+
+- **WHEN** 召喚 W010 選了兩個相同的選項
+- **THEN** 召喚被拒絕且不改狀態
+
+#### Scenario: 不能指定自己（CHOICE-5）
+
+- **WHEN** 結算 E003 時指定自己
+- **THEN** 拒絕且分數不變
+
+#### Scenario: 結算效果無法執行時可以直接結束（CHOICE-8）
+
+- **WHEN** 手牌是空的時進入結算，場上有 E010
+- **THEN** E010 不列入待處理，玩家可以直接結束結算
+
+#### Scenario: 畫面取消不送出（CHOICE-UI-1、CHOICE-UI-2）
+
+- **WHEN** 玩家在選擇視窗按取消召喚或返回
+- **THEN** 不送出任何動作，手牌、分數不變；結算時回到結算確認
+
 ## Evidence and limits
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
@@ -121,6 +155,17 @@
 | 固定費用 | COST-5 | `tests/emulator/rule-fixes.test.ts` | COST-5 貝爾芬格 DLC_F006 在場時火屬性固定付 1：0 費的赫斯提亞 F001 也付 1 | 已驗 |
 | 固定費用 | COST-6 | `tests/emulator/rule-fixes.test.ts` | COST-6 貝爾芬格與飛馬同在場，伊夫利特 F007 仍付 1，不再 -1 | 已驗 |
 | 固定費用 | COST-7 | `tests/emulator/rule-fixes.test.ts` | COST-7 貝爾芬格不影響非火屬性：D002 費用 5，飛馬 -1 → 4 | 已驗 |
+| 選擇效果 | CHOICE-1 | `tests/emulator/choice-effects.test.ts` | CHOICE-1 E005 棄 1 張手牌得到其費用的分數；沒選或選了不在手上的牌時拒絕且不改狀態 | 已驗 |
+| 選擇效果 | CHOICE-2 | `tests/emulator/choice-effects.test.ts` | CHOICE-2 D007 收回另 1 張場上牌得到其費用的分數；場上沒有其他牌時不能召喚 | 已驗 |
+| 選擇效果 | CHOICE-3 | `tests/emulator/choice-effects.test.ts` | CHOICE-3 W010 選兩個不同選項：抽 1 張、得 4 分；重複選項拒絕 | 已驗 |
+| 選擇效果 | CHOICE-4 | `tests/emulator/choice-effects.test.ts` | CHOICE-4 選擇格式不正確時拒絕 | 已驗 |
+| 選擇效果 | CHOICE-5 | `tests/emulator/choice-effects.test.ts` | CHOICE-5 E003 從指定對手奪 1 分；指定自己時拒絕且不改狀態 | 已驗 |
+| 選擇效果 | CHOICE-6 | `tests/emulator/choice-effects.test.ts` | CHOICE-6 E007 失去 2 分換 1 顆 6 點石；分數不足的選項拒絕 | 已驗 |
+| 選擇效果 | CHOICE-7 | `tests/emulator/choice-effects.test.ts` | CHOICE-7 E012 從棄牌堆拿回 1 張土屬性牌 | 已驗 |
+| 選擇效果 | CHOICE-8 | `tests/emulator/choice-effects.test.ts` | CHOICE-8 E010 手牌是空的時不列入待處理，可以直接結束結算 | 已驗 |
+| 選擇效果 | CHOICE-UI-1 | `tests/emulator/choice.ui.ts` | CHOICE-UI-1 召喚 E005：視窗列出手牌，取消不送出；選 1 張費用 2 的牌棄掉後得 2 分 | 已驗 |
+| 選擇效果 | CHOICE-UI-2 | `tests/emulator/choice.ui.ts` | CHOICE-UI-2 結算 E003：返回會回到結算確認；選對手後奪 1 分 | 已驗 |
+| 選擇效果 | 逐張驗證 | `src/lib/__tests__/choice-effects.test.ts` | 各張牌的可選目標、條件不成立、選擇不合法 | 已驗 |
 
 規則來源（行號為規則書純文字檔的行）：
 
@@ -129,6 +174,22 @@
 - [Vale of Eternity Wiki：Dragon Egg](https://valeofeternity.wiki.gg/wiki/Dragon_Egg)：手牌沒有其他龍卡就不能召喚龍蛋；龍蛋召喚後立刻棄掉，不占場地；把龍卡的費用降為 3。[BGG 討論串](https://boardgamegeek.com/thread/3263599/aeris-recover-question-solved)也把手牌沒有可召喚龍卡時的龍蛋列為不能召喚。
 
 - [Vale of Eternity Wiki：Korean Cards](https://valeofeternity.wiki.gg/wiki/Korean_Cards)：70 張基本牌的費用與效果文字。依此修正 F002、F003 為 0 費，E004 為 6 費，A001、A015、W009、D001 為 3 費；D003～D006 棄牌對象依序為水、火、風、土；D010 為每個家族 4 分。
+
+需要玩家選擇的牌（`src/lib/choice-effects.ts`）：
+
+| 牌 | 時機 | 選擇與結果 |
+|---|---|---|
+| W010 | 召喚 | 4 選 2 不同選項：1 顆 6 點石、抽 1 張、2 顆 3 點石、4 分 |
+| E005 | 召喚 | 棄 1 張手牌，得到其費用的分數；沒有手牌不能召喚 |
+| E011 | 召喚 | 棄掉自己以外的 0～3 張場上牌 |
+| D007 | 召喚 | 收回自己以外的 1 張場上牌，得到其費用的分數；沒有其他場上牌不能召喚 |
+| F013 | 結算 | 收回 1 張費用 2 以下、有即時效果的場上牌 |
+| F014 | 結算 | 收回 1 張有即時效果的火屬性場上牌 |
+| W007 | 結算 | 交出 1 顆 3 點石換 1 顆 6 點石，或交出 1 顆 6 點石換 3 顆 3 點石 |
+| E003 | 結算 | 指定 1 位對手，奪 1 分 |
+| E007 | 結算 | 失去 0／1／2 分，換 1 顆 1／3／6 點石 |
+| E010 | 結算 | 棄 1 張手牌，得 1 顆 6 點石 |
+| E012 | 結算 | 從棄牌堆拿回 1 張土屬性牌 |
 
 多人模式自動計分的牌（`src/lib/card-scoring.ts`）：
 
@@ -140,7 +201,12 @@
 
 限制：
 
-- 需要玩家選擇的效果尚未自動結算，這些牌只執行其中不需選擇的部分：F013、F014、W007、W010、W011（指定玩家棄龍）、E003、E005、E007、E010、E011、E012、A005、A008、D003～D006（指定玩家棄牌）、D007、D008。
+- 以下需要選擇的效果仍未自動結算，只執行其中不需選擇的部分，原因是牌面文字不足以決定做法：
+  - A005：牌表沒寫多個效果的執行順序與各自的選擇方式。
+  - A008、D008：複製另一張牌的效果時，被複製的牌若本身需要選擇或已結算，牌表沒有說明。
+  - W011、D003～D006：要由被指定的對手選擇棄哪張牌，目前沒有讓對手在召喚當下回應的流程。
+- 依牌面文字自行解讀的部分：E007 失去分數不足時不能選該選項；E003 指定 0 分的對手時奪 0 分。
+- 直接寫入模式（預設）下，選擇的驗證在玩家端交易內執行；伺服器權威模式才由伺服器驗證。
 - 即時效果以免費召喚全部完成後的場上計算。
 - 降低石頭價值的效果不套用在付款上。
 - DLC 牌與擴充版神器不在自動計分範圍。

@@ -62,8 +62,15 @@ import { createEmptyStonePool, type StonePool } from '@/types/game'
 import { StoneType } from '@/types/cards'
 import type { FinalStanding } from '@/lib/final-ranking'
 import { stoneLimit } from '@/lib/card-rules'
-import { freeSummonOptions, type FreeSummonCard, type FreeSummonChoice } from '@/lib/free-summon'
+import {
+  freeSummonChainEnd, freeSummonOptions, type FreeSummonCard, type FreeSummonChoice, type InstantCheck,
+} from '@/lib/free-summon'
 import { FreeSummonModal, type FreeSummonRequest } from '@/components/game/FreeSummonModal'
+import { ChoiceEffectModal, type ChoiceEffectRequest } from '@/components/game/ChoiceEffectModal'
+import {
+  CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, choicePrompt, instantChoiceAvailable, type EffectChoice,
+} from '@/lib/choice-effects'
+import { choiceCardLookup, playerChoiceContext, type ChoiceGameState } from '@/services/multiplayer-game'
 import { DLC_CARDS_BY_ID } from '@/data/dlc-cards'
 
 /** 與 index.css 的 .hand-panel--* 高度相同，讓固定在底部的手牌面板不蓋住可捲動內容的最後一段 */
@@ -265,6 +272,9 @@ export function MultiplayerGame() {
   const [showResolutionModal, setShowResolutionModal] = useState(false)
   const [resolutionCard, setResolutionCard] = useState<CardInstance | null>(null)
   const [freeSummonRequest, setFreeSummonRequest] = useState<FreeSummonRequest | null>(null)
+  const [choiceRequest, setChoiceRequest] = useState<ChoiceEffectRequest | null>(null)
+  /** 等玩家選完即時效果才送出的召喚 */
+  const [pendingSummon, setPendingSummon] = useState<{ cardInstanceId: string; freeSummon?: FreeSummonChoice } | null>(null)
 
   // Artifact action UI state (v6.15.0)
   const [showArtifactEffectModal, setShowArtifactEffectModal] = useState(false)
@@ -937,21 +947,60 @@ export function MultiplayerGame() {
     [cards]
   )
 
+  const instantOk = useCallback<InstantCheck>(
+    (id, zones) => instantChoiceAvailable(id, zones, choiceCardLookup(cards)),
+    [cards]
+  )
+
+  const choiceGame = useMemo<ChoiceGameState | null>(
+    () =>
+      gameRoom && {
+        playerIds: gameRoom.playerIds ?? [],
+        discardIds: gameRoom.discardIds ?? [],
+        players: Object.fromEntries(players.map(p => [p.playerId, p])),
+        cards,
+      },
+    [gameRoom, players, cards]
+  )
+
+  const cardNameOf = useCallback(
+    (instanceId: string) => freeSummonViewOf(instanceId)?.nameTw ?? instanceId,
+    [freeSummonViewOf]
+  )
+
   const handleTameCard = useCallback(
-    async (cardInstanceId: string, freeSummon?: FreeSummonChoice) => {
+    async (cardInstanceId: string, freeSummon?: FreeSummonChoice, effectChoices?: Record<string, EffectChoice>) => {
       if (!gameId || !playerId || !playerName) return
 
-      if (!freeSummon && currentPlayer) {
+      const summonZones = currentPlayer && {
+        hand: (currentPlayer.hand ?? []).filter(id => id !== cardInstanceId),
+        field: [...(currentPlayer.field ?? []), cardInstanceId],
+      }
+
+      if (!freeSummon && currentPlayer && summonZones) {
         const request: FreeSummonRequest = {
           summonedId: cardInstanceId,
-          zones: {
-            hand: (currentPlayer.hand ?? []).filter(id => id !== cardInstanceId),
-            field: [...(currentPlayer.field ?? []), cardInstanceId],
-          },
+          zones: summonZones,
           maxField: (gameRoom?.currentRound ?? 1) + (currentPlayer.zoneBonus || 0),
         }
-        if (freeSummonOptions(request.summonedId, request.zones, request.maxField, freeSummonCardOf)) {
+        if (freeSummonOptions(request.summonedId, request.zones, request.maxField, freeSummonCardOf, instantOk)) {
           setFreeSummonRequest(request)
+          return
+        }
+      }
+
+      if (!effectChoices && summonZones && choiceGame) {
+        const end = freeSummonChainEnd(cardInstanceId, summonZones, freeSummon)
+        const lastCardId = cards[end.lastId]?.cardId
+        if (lastCardId && CHOICE_INSTANT_CARD_IDS.includes(lastCardId)) {
+          const ctx = playerChoiceContext(choiceGame, playerId, end.lastId, end.zones)
+          const prompt = ctx && choicePrompt(lastCardId, ctx)
+          if (!prompt) {
+            setError('目前無法完整執行這張牌的效果')
+            return
+          }
+          setPendingSummon({ cardInstanceId, freeSummon })
+          setChoiceRequest({ cardInstanceId: end.lastId, cardName: cardNameOf(end.lastId), phase: 'summon', prompt })
           return
         }
       }
@@ -959,7 +1008,7 @@ export function MultiplayerGame() {
       try {
         const card = cards[cardInstanceId]
         play(SoundType.CARD_BUY)
-        await multiplayerGameService.tameCard(gameId, playerId, cardInstanceId, freeSummon)
+        await multiplayerGameService.tameCard(gameId, playerId, cardInstanceId, freeSummon, effectChoices)
 
         // Record action log
         if (card) {
@@ -1093,7 +1142,7 @@ export function MultiplayerGame() {
         setError(err.message || 'Failed to tame card')
       }
     },
-    [gameId, playerId, playerName, cards, play, currentPlayer, gameRoom?.currentRound, freeSummonCardOf]
+    [gameId, playerId, playerName, cards, play, currentPlayer, gameRoom?.currentRound, freeSummonCardOf, instantOk, choiceGame, cardNameOf]
   )
 
   const handleSellCard = useCallback(
@@ -1451,20 +1500,58 @@ export function MultiplayerGame() {
   )
 
   const handleResolutionConfirm = useCallback(
-    async () => {
+    async (choice?: EffectChoice) => {
       if (!resolutionCard || !gameId || !playerId) return
 
-      console.log('[MultiplayerGame] Resolution confirmed - returning card to hand:', resolutionCard.instanceId)
+      const { cardId, instanceId } = resolutionCard
+      if (!choice && CHOICE_ACTIVE_CARD_IDS.includes(cardId) && choiceGame) {
+        const ctx = playerChoiceContext(choiceGame, playerId, instanceId)
+        const prompt = ctx && choicePrompt(cardId, ctx)
+        if (!prompt) {
+          setError('目前無法完整執行這張牌的效果')
+          return
+        }
+        setShowResolutionModal(false)
+        setChoiceRequest({ cardInstanceId: instanceId, cardName: cardNameOf(instanceId), phase: 'resolution', prompt })
+        return
+      }
 
       try {
-        await multiplayerGameService.processResolutionCard(gameId, playerId, resolutionCard.instanceId, true)
+        await multiplayerGameService.processResolutionCard(gameId, playerId, instanceId, true, choice)
         setShowResolutionModal(false)
         setResolutionCard(null)
       } catch (err: any) {
         setError(err.message || 'Failed to process resolution effect')
       }
     },
-    [resolutionCard, gameId, playerId]
+    [resolutionCard, gameId, playerId, choiceGame, cardNameOf]
+  )
+
+  const handleChoiceConfirm = useCallback(
+    (choice: EffectChoice) => {
+      const request = choiceRequest
+      setChoiceRequest(null)
+      if (!request) return
+      if (request.phase === 'resolution') {
+        void handleResolutionConfirm(choice)
+        return
+      }
+      const summon = pendingSummon
+      setPendingSummon(null)
+      if (summon) void handleTameCard(summon.cardInstanceId, summon.freeSummon, { [request.cardInstanceId]: choice })
+    },
+    [choiceRequest, pendingSummon, handleResolutionConfirm, handleTameCard]
+  )
+
+  const handleChoiceCancel = useCallback(() => {
+    if (choiceRequest?.phase === 'resolution') setShowResolutionModal(true)
+    setChoiceRequest(null)
+    setPendingSummon(null)
+  }, [choiceRequest])
+
+  const playerNameOf = useCallback(
+    (id: string) => players.find(p => p.playerId === id)?.name ?? id,
+    [players]
   )
 
   const handleResolutionSkip = useCallback(
@@ -2963,14 +3050,22 @@ export function MultiplayerGame() {
           setResolutionCard(null)
         }}
         card={resolutionCard}
-        onConfirm={handleResolutionConfirm}
+        onConfirm={() => handleResolutionConfirm()}
         onSkip={handleResolutionSkip}
+      />
+
+      <ChoiceEffectModal
+        request={choiceRequest}
+        playerNameOf={playerNameOf}
+        onConfirm={handleChoiceConfirm}
+        onCancel={handleChoiceCancel}
       />
 
       <FreeSummonModal
         request={freeSummonRequest}
         cardOf={freeSummonCardOf}
         viewOf={freeSummonViewOf}
+        instantOk={instantOk}
         onConfirm={choice => {
           const summonedId = freeSummonRequest?.summonedId
           setFreeSummonRequest(null)

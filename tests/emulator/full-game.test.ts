@@ -4,11 +4,16 @@
  */
 import { describe, expect, it } from 'vitest'
 import { BASE_CARDS } from '@/data/cards/base-cards'
-import { multiplayerGameService as service, type GameRoom } from '@/services/multiplayer-game'
+import { choiceCardLookup, multiplayerGameService as service, type ChoiceGameState, type GameRoom } from '@/services/multiplayer-game'
 import { selectStonePayment } from '@/lib/stone-payment'
-import { freeSummonEffect, freeSummonOptions, type FreeSummonChoice, type SummonZones } from '@/lib/free-summon'
+import {
+  afterFreeSummon, freeSummonEffect, freeSummonOptions, freeSummonTargets, type FreeSummonChoice, type InstantCheck, type SummonZones,
+} from '@/lib/free-summon'
+import { instantChoiceAvailable, type EffectChoice } from '@/lib/choice-effects'
 import { countStones, stoneLimit } from '@/lib/card-rules'
-import { discardExcessStones, fieldTemplates, finishHunting, readGame, readPlayer, startRoom } from './helpers'
+import {
+  discardExcessStones, fieldTemplates, finishHunting, readGame, readPlayer, resolutionChoice, startRoom, summonChoices,
+} from './helpers'
 
 const PLAYERS = ['p0', 'p1', 'p2', 'p3']
 const TOTAL_CARDS = 70
@@ -35,27 +40,50 @@ async function countCards(gameId: string): Promise<number> {
 
 const templateOf = (instanceId: string) => BASE_CARDS.find(c => instanceId.startsWith(`${c.id}-`))
 
+interface FreeSummonPlan {
+  choice: FreeSummonChoice
+  lastId: string
+  zones: SummonZones
+}
+
 /**
- * 免費召喚選第一組整條連鎖都能完成的牌。
+ * 免費召喚選第一組整條連鎖都能完成的牌，回傳選擇與連鎖結束後的最後一張牌、手牌與場上。
  * 回傳 undefined 表示沒有免費召喚效果；null 表示效果無法完成，這張牌不能召喚。
  */
-function firstFreeSummonChoice(summonedId: string, zones: SummonZones, maxField: number): FreeSummonChoice | undefined | null {
+function firstFreeSummonPlan(summonedId: string, zones: SummonZones, maxField: number, instantOk: InstantCheck): FreeSummonPlan | undefined | null {
   if (!freeSummonEffect(templateOf(summonedId))) return undefined
-  const options = freeSummonOptions(summonedId, zones, maxField, templateOf)
+  const options = freeSummonOptions(summonedId, zones, maxField, templateOf, instantOk)
   if (!options) return null
   const discardIds = options.discard === 'HAND_CARD' ? options.discardCandidates : [undefined]
   for (const discardId of discardIds) {
-    for (const targetId of options.targets.filter(id => id !== discardId)) {
-      const discarded = discardId ?? summonedId
-      const next = {
-        hand: zones.hand.filter(id => id !== targetId && id !== discarded),
-        field: [...zones.field.filter(id => id !== discarded), targetId],
-      }
-      const then = firstFreeSummonChoice(targetId, next, maxField)
-      if (then !== null) return { targetId, discardId, then }
+    for (const targetId of freeSummonTargets(summonedId, zones, maxField, templateOf, discardId, instantOk)) {
+      const next = afterFreeSummon(summonedId, zones, { targetId, discardId })
+      const then = firstFreeSummonPlan(targetId, next, maxField, instantOk)
+      if (then === null) continue
+      return then
+        ? { choice: { targetId, discardId, then: then.choice }, lastId: then.lastId, zones: then.zones }
+        : { choice: { targetId, discardId }, lastId: targetId, zones: next }
     }
   }
   return null
+}
+
+interface SummonPlan {
+  freeSummon?: FreeSummonChoice
+  effectChoices?: Record<string, EffectChoice>
+}
+
+/** 召喚 id 要傳的免費召喚與即時效果選擇；效果無法完成時回傳 null。 */
+function planSummon(game: GameRoom, playerId: string, id: string, hand: string[], field: string[], round: number): SummonPlan | null {
+  const cards = (game as unknown as ChoiceGameState).cards
+  const instantOk: InstantCheck = (sid, zones) => instantChoiceAvailable(sid, zones, choiceCardLookup(cards))
+  const zones = { hand: hand.filter(h => h !== id), field: [...field, id] }
+  const free = firstFreeSummonPlan(id, zones, round, instantOk)
+  if (free === null) return null
+  const lastId = free?.lastId ?? id
+  const lastZones = free?.zones ?? zones
+  if (!instantOk(lastId, lastZones)) return null
+  return { freeSummon: free?.choice, effectChoices: summonChoices(game, playerId, lastId, lastZones) }
 }
 
 async function playAction(gameId: string, playerId: string, round: number): Promise<number> {
@@ -68,14 +96,15 @@ async function playAction(gameId: string, playerId: string, round: number): Prom
   for (;;) {
     const player = await readPlayer(gameId, playerId)
     if ((player.field?.length ?? 0) >= round) break
+    const game = await readGame(gameId)
     const hand = player.hand ?? []
-    const choiceFor = (id: string) =>
-      firstFreeSummonChoice(id, { hand: hand.filter(h => h !== id), field: [...(player.field ?? []), id] }, round)
+    const planFor = (id: string) => planSummon(game, playerId, id, hand, player.field ?? [], round)
     const affordable = [...hand]
       .sort((a, b) => costOf(a) - costOf(b))
-      .find(id => selectStonePayment(player.stones, costOf(id)) !== null && choiceFor(id) !== null)
+      .find(id => selectStonePayment(player.stones, costOf(id)) !== null && planFor(id) !== null)
     if (!affordable) break
-    await service.tameCard(gameId, playerId, affordable, choiceFor(affordable) ?? undefined)
+    const plan = planFor(affordable)!
+    await service.tameCard(gameId, playerId, affordable, plan.freeSummon, plan.effectChoices)
     tamed++
     discarded += await discardExcessStones(gameId, playerId)
   }
@@ -92,7 +121,7 @@ async function playResolution(gameId: string): Promise<void> {
       const processed = game.resolutionState?.processedCards?.[playerId] ?? []
       const next = pending.find(id => !processed.includes(id))
       if (!next) break
-      await service.processResolutionCard(gameId, playerId, next, true)
+      await service.processResolutionCard(gameId, playerId, next, true, resolutionChoice(game, playerId, next))
       game = await readGame(gameId)
     }
     discarded += await discardExcessStones(gameId, playerId)

@@ -19,6 +19,10 @@ import { countStones, effectiveSummonCost, excessStones, stoneLimit } from '@/li
 import { rankFinalStandings, type FinalRankingInput, type FinalStanding } from '@/lib/final-ranking'
 import { drawCards, locationUpdatesForDraw, shouldEndGame } from './round-transition'
 import { canActivate, instantEffect, summonTriggers, activeEffect, RECOVER_CARD_IDS, type ScoringCard, type ScoringPlayer, type EffectOutcome } from '@/lib/card-scoring'
+import {
+  CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, choiceEffectAvailable, instantChoiceAvailable, normalizeChoice, normalizeChoices,
+  resolveChoiceEffect, zoneChoiceContext, type ChoiceCardLookup, type ChoiceContext, type ChoiceResult, type EffectChoice,
+} from '@/lib/choice-effects'
 
 // ============================================
 // CONSTANTS
@@ -421,8 +425,9 @@ function freeSummonCardOf(card: CardInstanceData | undefined): FreeSummonCard | 
   return { element: card.element ?? template.element, effects: template.effects }
 }
 
-/** 結算階段：該玩家還有未處理的結算效果牌時拒絕結束結算。 */
-function assertResolutionCardsProcessed(game: Pick<GameRoom, 'resolutionState'>, playerId: string): void {
+/** 結算階段：重整待處理清單後，該玩家還有未處理的結算效果牌時拒絕結束結算。 */
+function assertResolutionCardsProcessed(game: ResolutionEntryGame, player: PlayerState, playerId: string): void {
+  refreshPendingResolution(game, player, playerId)
   const pending = game.resolutionState?.pendingCards?.[playerId] ?? []
   const processed = game.resolutionState?.processedCards?.[playerId] ?? []
   if (pending.length > 0 && processed.length < pending.length) {
@@ -430,12 +435,139 @@ function assertResolutionCardsProcessed(game: Pick<GameRoom, 'resolutionState'>,
   }
 }
 
-/** 場上有自動結算的結算效果、且目前能發動的牌。 */
-function pendingResolutionCardIds(player: PlayerState, cards: Record<string, CardInstanceData>): string[] {
-  return (player.field ?? []).filter(id => {
-    const card = cards[id]
-    return !!card && canActivate(card.cardId, player.stones ?? {})
-  })
+/** 場上這張牌的結算效果目前能否發動（含需要選擇的效果）。 */
+function resolutionActivatable(game: ResolutionEntryGame, player: PlayerState, playerId: string, id: string): boolean {
+  const card = game.cards?.[id]
+  if (!card) return false
+  if (CHOICE_ACTIVE_CARD_IDS.includes(card.cardId)) {
+    return choiceEffectAvailable(card.cardId, choiceContextOf(game, playerId, id))
+  }
+  return canActivate(card.cardId, player.stones ?? {})
+}
+
+/** 場上有結算效果、且目前能發動的牌。 */
+function pendingResolutionCardIds(game: ResolutionEntryGame, player: PlayerState, playerId: string): string[] {
+  return (Array.isArray(player.field) ? player.field : []).filter(id => resolutionActivatable(game, player, playerId, id))
+}
+
+/**
+ * 結算中場地或資源改變後重整待處理清單：已處理的保留；未處理但已離場或無法再發動的移除
+ * （效果無法執行時不發動）；新變得能發動的加入。
+ */
+function refreshPendingResolution(game: ResolutionEntryGame, player: PlayerState, playerId: string): void {
+  const state = game.resolutionState
+  if (!state) return
+  const pending = state.pendingCards?.[playerId] ?? []
+  const processed = state.processedCards?.[playerId] ?? []
+  const field = Array.isArray(player.field) ? player.field : []
+  const kept = pending.filter(id =>
+    processed.includes(id) || (field.includes(id) && resolutionActivatable(game, player, playerId, id)))
+  const added = pendingResolutionCardIds(game, player, playerId).filter(id => !kept.includes(id) && !processed.includes(id))
+  state.pendingCards = { ...(state.pendingCards ?? {}), [playerId]: [...kept, ...added] }
+}
+
+function templateOf(cardId: string): CardTemplate | undefined {
+  return getBaseCardById(cardId) ?? DLC_CARDS_BY_ID[cardId]
+}
+
+/** 以遊戲中的牌實例查 ChoiceCard。 */
+export function choiceCardLookup(cards: Readonly<Record<string, CardInstanceData>> | undefined): ChoiceCardLookup {
+  return id => {
+    const card = cards?.[id]
+    if (!card) return undefined
+    const template = templateOf(card.cardId)
+    return { ...scoringCardOf(card), instanceId: id, name: template?.nameTw || template?.name || card.cardId }
+  }
+}
+
+const idsOf = (value: unknown): string[] => (Array.isArray(value) ? value : [])
+
+/** 計算選擇型效果需要的房間資料。 */
+export interface ChoiceGameState {
+  playerIds: string[]
+  discardIds?: string[]
+  players?: Record<string, PlayerState>
+  cards?: Record<string, CardInstanceData>
+}
+
+/**
+ * playerId 結算 selfId 的選擇型效果時的牌、石頭、分數與對手。
+ * zones 省略時用玩家目前的手牌與場上；召喚前預先計算時傳入召喚後的狀態。
+ */
+export function playerChoiceContext(
+  game: ChoiceGameState,
+  playerId: string,
+  selfId: string,
+  zones?: { hand: readonly string[]; field: readonly string[] }
+): ChoiceContext | null {
+  const player = game.players?.[playerId]
+  if (!player) return null
+  return zoneChoiceContext(
+    selfId,
+    { hand: zones?.hand ?? idsOf(player.hand), field: zones?.field ?? idsOf(player.field), discard: idsOf(game.discardIds) },
+    choiceCardLookup(game.cards),
+    {
+      stones: player.stones ?? {},
+      score: player.score || 0,
+      opponents: idsOf(game.playerIds)
+        .filter(pid => pid !== playerId && game.players?.[pid])
+        .map(pid => ({ playerId: pid, score: game.players?.[pid]?.score || 0 })),
+    }
+  )
+}
+
+function choiceContextOf(game: ResolutionEntryGame, playerId: string, selfId: string): ChoiceContext {
+  const ctx = playerChoiceContext(game, playerId, selfId)
+  if (!ctx) throw new Error('Card not found')
+  return ctx
+}
+
+function discardCards(game: ResolutionEntryGame, ids: readonly string[]): void {
+  const cards = game.cards ?? {}
+  for (const id of ids) {
+    cards[id] = { ...cards[id], location: CardLocation.DISCARD, ownerId: null, summonPayment: null }
+  }
+  game.discardIds = [...(Array.isArray(game.discardIds) ? game.discardIds : []), ...ids]
+}
+
+/** 在 transaction 內套用選擇型效果：移動選到的牌、扣對手分數，再套用分數與石頭。 */
+function applyChoiceResult(
+  game: ResolutionEntryGame,
+  player: PlayerState,
+  playerId: string,
+  cardInstanceId: string,
+  result: ChoiceResult,
+  kind: 'summon' | 'resolution'
+): void {
+  const cards = game.cards ?? {}
+  if (result.discardFromHand.length > 0) {
+    player.hand = (Array.isArray(player.hand) ? player.hand : []).filter(id => !result.discardFromHand.includes(id))
+    discardCards(game, result.discardFromHand)
+  }
+  if (result.discardFromField.length > 0) {
+    player.field = (Array.isArray(player.field) ? player.field : []).filter(id => !result.discardFromField.includes(id))
+    discardCards(game, result.discardFromField)
+  }
+  for (const id of result.recoverFromField) moveFieldCard(game, player, playerId, id, 'HAND')
+  if (result.takeFromDiscard.length > 0) {
+    game.discardIds = (Array.isArray(game.discardIds) ? game.discardIds : []).filter(id => !result.takeFromDiscard.includes(id))
+    for (const id of result.takeFromDiscard) {
+      cards[id] = { ...cards[id], location: CardLocation.HAND, ownerId: playerId }
+    }
+    player.hand = [...(Array.isArray(player.hand) ? player.hand : []), ...result.takeFromDiscard]
+  }
+  const target = result.steal ? game.players?.[result.steal.playerId] : undefined
+  if (result.steal && target && result.steal.points > 0) {
+    const template = templateOf(cards[cardInstanceId]?.cardId ?? '')
+    const previousScore = target.score || 0
+    const newScore = Math.max(0, previousScore - result.steal.points)
+    target.score = newScore
+    target.scoreHistory = [...(target.scoreHistory ?? []), {
+      timestamp: Date.now(), round: game.currentRound, previousScore, newScore, delta: newScore - previousScore,
+      reason: `被${player.name || '對手'}的${template?.nameTw || template?.name || '卡片'}奪分`,
+    }]
+  }
+  applyEffectOutcome(game, player, playerId, cardInstanceId, result.outcome, kind)
 }
 
 function scoringCardOf(card: CardInstanceData): ScoringCard {
@@ -553,7 +685,8 @@ function applySummonEffects(
   player: PlayerState,
   playerId: string,
   summoned: readonly { id: string; payment: StoneCounts }[],
-  fieldBefore: readonly string[]
+  fieldBefore: readonly string[],
+  effectChoices: Readonly<Record<string, EffectChoice>>
 ): void {
   const cards = game.cards ?? {}
   summoned.forEach(({ id, payment }, index) => {
@@ -567,7 +700,13 @@ function applySummonEffects(
       applied = true
     }
     const stillOnField = (player.field ?? []).includes(id)
-    const instant = stillOnField ? instantEffect(cards[id].cardId, scoringPlayerOf(player, cards)) : null
+    const cardId = cards[id].cardId
+    if (stillOnField && CHOICE_INSTANT_CARD_IDS.includes(cardId)) {
+      const result = resolveChoiceEffect(cardId, choiceContextOf(game, playerId, id), effectChoices[id])
+      applyChoiceResult(game, player, playerId, id, result, 'summon')
+      applied = true
+    }
+    const instant = stillOnField ? instantEffect(cardId, scoringPlayerOf(player, cards)) : null
     if (instant) {
       applyEffectOutcome(game, player, playerId, id, instant, 'summon')
       applied = true
@@ -591,7 +730,7 @@ function enterResolution(game: ResolutionEntryGame): void {
   const processedCards: Record<string, string[]> = {}
   for (const pid of game.playerIds) {
     const player = game.players?.[pid]
-    pendingCards[pid] = player ? pendingResolutionCardIds(player, game.cards ?? {}) : []
+    pendingCards[pid] = player ? pendingResolutionCardIds(game, player, pid) : []
     processedCards[pid] = []
   }
   game.resolutionState = { pendingCards, processedCards }
@@ -692,8 +831,10 @@ function applyTame(
   game: ResolutionEntryGame,
   playerId: string,
   cardInstanceId: string,
-  freeSummon: FreeSummonChoice | undefined
+  freeSummon: FreeSummonChoice | undefined,
+  rawEffectChoices?: unknown
 ): SummonOutcome {
+  const effectChoices = normalizeChoices(rawEffectChoices)
   if (game.status !== 'ACTION') {
     throw new Error('只有行動階段可以召喚')
   }
@@ -735,7 +876,8 @@ function applyTame(
     { hand: hand.filter(id => id !== cardInstanceId), field: [...field, cardInstanceId] },
     maxFieldSize,
     id => freeSummonCardOf(cards[id]),
-    freeSummon
+    freeSummon,
+    (id, zones) => instantChoiceAvailable(id, zones, choiceCardLookup(cards))
   )
 
   player.hand = [...outcome.hand]
@@ -762,7 +904,7 @@ function applyTame(
     { id: cardInstanceId, payment },
     ...outcome.freeSummoned.map(id => ({ id, payment: {} })),
   ].filter(s => !outcome.discarded.includes(s.id))
-  applySummonEffects(game, player, playerId, summoned, field)
+  applySummonEffects(game, player, playerId, summoned, field, effectChoices)
   game.updatedAt = Date.now()
   return outcome
 }
@@ -795,32 +937,30 @@ function applyReturnToHand(game: ResolutionEntryGame, playerId: string, cardInst
   game.updatedAt = Date.now()
 }
 
-/** 發動結算牌的效果，並把因此變得能發動、尚未列入的牌加入待處理。 */
+/** 發動結算牌的效果；需要選擇的牌依 choice 結算。 */
 function activateResolutionCard(
   game: ResolutionEntryGame,
   player: PlayerState,
   playerId: string,
-  cardInstanceId: string
+  cardInstanceId: string,
+  choice: EffectChoice | undefined
 ): void {
   const cards = game.cards ?? {}
-  const opponentScores = game.playerIds
-    .filter(pid => pid !== playerId)
-    .map(pid => game.players?.[pid]?.score || 0)
-  const outcome = activeEffect(cards[cardInstanceId].cardId, scoringPlayerOf(player, cards), opponentScores)
-  if (!outcome) {
-    throw new Error('目前不符合這張牌的發動條件')
+  const cardId = cards[cardInstanceId].cardId
+  if (CHOICE_ACTIVE_CARD_IDS.includes(cardId)) {
+    const result = resolveChoiceEffect(cardId, choiceContextOf(game, playerId, cardInstanceId), choice)
+    applyChoiceResult(game, player, playerId, cardInstanceId, result, 'resolution')
+  } else {
+    const opponentScores = game.playerIds
+      .filter(pid => pid !== playerId)
+      .map(pid => game.players?.[pid]?.score || 0)
+    const outcome = activeEffect(cardId, scoringPlayerOf(player, cards), opponentScores)
+    if (!outcome) {
+      throw new Error('目前不符合這張牌的發動條件')
+    }
+    applyEffectOutcome(game, player, playerId, cardInstanceId, outcome, 'resolution')
   }
-  applyEffectOutcome(game, player, playerId, cardInstanceId, outcome, 'resolution')
   cards[cardInstanceId] = { ...cards[cardInstanceId], hasActivatedEffect: true }
-
-  const state = game.resolutionState!
-  const pending = state.pendingCards?.[playerId] ?? []
-  const processed = state.processedCards?.[playerId] ?? []
-  const known = [...pending, ...processed, cardInstanceId]
-  const added = pendingResolutionCardIds(player, cards).filter(id => !known.includes(id))
-  if (added.length > 0) {
-    state.pendingCards = { ...(state.pendingCards ?? {}), [playerId]: [...pending, ...added] }
-  }
 }
 
 /** 在 transaction 內處理輪到的玩家的一張結算牌。 */
@@ -849,7 +989,14 @@ function distributeConfirmedCards(
   return updates
 }
 
-function applyResolutionCard(game: ResolutionEntryGame, playerId: string, cardInstanceId: string, activate: boolean): void {
+function applyResolutionCard(
+  game: ResolutionEntryGame,
+  playerId: string,
+  cardInstanceId: string,
+  activate: boolean,
+  rawChoice?: unknown
+): void {
+  const choice = normalizeChoice(rawChoice)
   if (game.status !== 'RESOLUTION') {
     throw new Error('Not in resolution phase')
   }
@@ -884,13 +1031,14 @@ function applyResolutionCard(game: ResolutionEntryGame, playerId: string, cardIn
     player.hand = [...(player.hand ?? []), cardInstanceId]
     game.cards![cardInstanceId] = { ...card, location: CardLocation.HAND }
   } else {
-    activateResolutionCard(game, player, playerId, cardInstanceId)
+    activateResolutionCard(game, player, playerId, cardInstanceId, choice)
   }
 
   game.resolutionState.processedCards = {
     ...(game.resolutionState.processedCards ?? {}),
     [playerId]: [...processed, cardInstanceId],
   }
+  refreshPendingResolution(game, player, playerId)
 }
 
 // ============================================
@@ -1638,16 +1786,18 @@ export class MultiplayerGameService {
 
   /**
    * Tame a card from hand to field (Action Phase)
+   * effectChoices：需要選擇的即時效果，以牌的 instanceId 為鍵。
    */
   async tameCard(
     gameId: string,
     playerId: string,
     cardInstanceId: string,
-    freeSummon?: FreeSummonChoice
+    freeSummon?: FreeSummonChoice,
+    effectChoices?: Record<string, EffectChoice>
   ): Promise<void> {
     const result = await runGuardedTransaction(`games/${gameId}`, (game: ResolutionEntryGame | null) => {
       if (!game) return game
-      applyTame(game, playerId, cardInstanceId, freeSummon)
+      applyTame(game, playerId, cardInstanceId, freeSummon, effectChoices)
       return game
     })
     if (!result.committed) {
@@ -2526,7 +2676,7 @@ export class MultiplayerGameService {
       player.currentDrawnCards = []
 
       if (game.status === 'RESOLUTION') {
-        assertResolutionCardsProcessed(game, playerId)
+        assertResolutionCardsProcessed(game, player, playerId)
       }
 
       // Ensure passedPlayerIds is initialized
@@ -2576,17 +2726,19 @@ export class MultiplayerGameService {
 
   /**
    * 處理一張結算牌：activate=true 發動效果並標為已處理；false 只延後，牌留在待處理清單。
+   * 需要選擇的結算效果由 choice 指定。
    * 檢查、效果與重新檢查條件牌都在同一筆 transaction 內。
    */
   async processResolutionCard(
     gameId: string,
     playerId: string,
     cardInstanceId: string,
-    activate: boolean
+    activate: boolean,
+    choice?: EffectChoice
   ): Promise<void> {
     const result = await runGuardedTransaction(`games/${gameId}`, (game: ResolutionEntryGame | null) => {
       if (!game) return game
-      applyResolutionCard(game, playerId, cardInstanceId, activate)
+      applyResolutionCard(game, playerId, cardInstanceId, activate, choice)
       return game
     })
     if (!result.committed) {
@@ -2616,7 +2768,7 @@ export class MultiplayerGameService {
       const player = game.players?.[playerId]
       if (!player) throw new Error('Player not found')
       assertPlayerStonesWithinLimit(game, player)
-      assertResolutionCardsProcessed(game, playerId)
+      assertResolutionCardsProcessed(game, player, playerId)
 
       // Mark player as finished resolution
       if (!Array.isArray(game.passedPlayerIds)) {

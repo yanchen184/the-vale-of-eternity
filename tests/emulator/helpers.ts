@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
 import { get, onValue, ref, update } from 'firebase/database'
 import { actAs, adminDatabase, database } from './firebase'
-import { multiplayerGameService as service, type GameRoom } from '@/services/multiplayer-game'
+import { multiplayerGameService as service, playerChoiceContext, type ChoiceGameState, type GameRoom } from '@/services/multiplayer-game'
+import { CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, choicePrompt, type ChoiceContext, type EffectChoice } from '@/lib/choice-effects'
 import { getBaseCardById } from '@/data/cards'
 import { excessStones, stoneLimit } from '@/lib/card-rules'
 import { StoneType, type CardTemplate } from '@/types/cards'
@@ -103,6 +104,42 @@ const DISCARD_ORDER: StoneType[] = [
 export async function fieldTemplates(gameId: string, field: readonly string[]): Promise<CardTemplate[]> {
   const { cards } = (await readGame(gameId)) as unknown as { cards: Record<string, { cardId: string }> }
   return field.map(id => getBaseCardById(cards[id].cardId)!)
+}
+
+/** 選擇型效果的第一個合法選擇；效果無法執行時回傳 undefined。 */
+export function firstChoice(cardId: string, ctx: ChoiceContext | null): EffectChoice | undefined {
+  const prompt = ctx && choicePrompt(cardId, ctx)
+  if (!prompt) return undefined
+  switch (prompt.kind) {
+    case 'cards': return { cardIds: prompt.targets.slice(0, prompt.min).map(c => c.instanceId) }
+    case 'player': return { targetPlayerId: prompt.players[0].playerId }
+    case 'option': return prompt.count === 1 ? { option: prompt.options[0] } : { options: prompt.options.slice(0, 2) }
+  }
+}
+
+const choiceState = (game: GameRoom) => game as unknown as ChoiceGameState
+
+/** 結算階段 playerId 發動 cardInstanceId 時的第一個合法選擇；不是選擇型效果時回傳 undefined。 */
+export function resolutionChoice(game: GameRoom, playerId: string, cardInstanceId: string): EffectChoice | undefined {
+  const cardId = choiceState(game).cards?.[cardInstanceId]?.cardId ?? ''
+  if (!CHOICE_ACTIVE_CARD_IDS.includes(cardId)) return undefined
+  return firstChoice(cardId, playerChoiceContext(choiceState(game), playerId, cardInstanceId))
+}
+
+/**
+ * 召喚 summonedId（含免費召喚連鎖）時，連鎖最後一張若是選擇型即時效果，回傳它的第一個合法選擇。
+ * zones 為連鎖結算後的手牌與場上。
+ */
+export function summonChoices(
+  game: GameRoom,
+  playerId: string,
+  lastId: string,
+  zones: { hand: readonly string[]; field: readonly string[] }
+): Record<string, EffectChoice> | undefined {
+  const cardId = choiceState(game).cards?.[lastId]?.cardId ?? ''
+  if (!CHOICE_INSTANT_CARD_IDS.includes(cardId)) return undefined
+  const choice = firstChoice(cardId, playerChoiceContext(choiceState(game), playerId, lastId, zones))
+  return choice && { [lastId]: choice }
 }
 
 /** 超過石頭上限時，依 ONE、THREE、SIX、屬性石的順序丟回銀行，回傳丟掉的顆數。 */

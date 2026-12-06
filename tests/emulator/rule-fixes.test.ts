@@ -190,13 +190,21 @@ describe('免費召喚', () => {
 
   it('FREE-5 免費召喚上場、沒有自動即時效果的牌同回合收回手牌，不退石頭', async () => {
     const { gameId, card: egg } = await arrangeSummon([], 'D001', { ONE: 4 })
-    const [dragon] = await withHand(gameId, egg, ['D007'])
+    const [dragon] = await withHand(gameId, egg, ['D008'])
     await service.tameCard(gameId, 'p0', egg, { targetId: dragon })
 
     await service.returnCardToHand(gameId, 'p0', dragon)
     const player = await readPlayer(gameId, 'p0')
     expect(player.hand).toContain(dragon)
     expect(player.stones).toMatchObject({ ONE: 1 })
+  })
+
+  it('FREE-5c 龍蛋免費召喚 D007 但場上沒有其他牌可收回：不能免費召喚它，龍蛋也不能召喚', async () => {
+    const { gameId, card: egg } = await arrangeSummon([], 'D001', { ONE: 4 })
+    const [dragon] = await withHand(gameId, egg, ['D007'])
+    await expect(service.tameCard(gameId, 'p0', egg, { targetId: dragon })).rejects.toThrow('免費召喚')
+    const player = await readPlayer(gameId, 'p0')
+    expect([player.hand, player.field ?? [], player.stones.ONE]).toEqual([[egg, dragon], [], 4])
   })
 
   it('FREE-5b 免費召喚的龍卡已結算即時效果：得分且不能收回', async () => {
