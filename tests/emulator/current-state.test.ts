@@ -147,13 +147,15 @@ describe('行動', () => {
     expect((await readPlayer(gameId, 'p0')).stones).toMatchObject({ ONE: 0, SIX: 4 })
   })
 
-  it('ACT-5 缺口：非自己回合按結束會被拒絕，但捕捉的牌已經不見', async () => {
+  it('ACT-5 非自己回合按結束會被拒絕，捕捉的牌不變', async () => {
     const gameId = await startRoom(2)
     await finishHunting(gameId)
+    const before = await readPlayer(gameId, 'p1')
+    expect(before.currentDrawnCards?.length ?? 0).toBeGreaterThan(0)
     await expect(service.passTurn(gameId, 'p1')).rejects.toThrow('Not your turn')
-    const player = await readPlayer(gameId, 'p1')
-    expect(player.currentDrawnCards).toBeUndefined()
-    expect(player.hand).toBeUndefined()
+    const after = await readPlayer(gameId, 'p1')
+    expect(after.currentDrawnCards).toEqual(before.currentDrawnCards)
+    expect(after.hand).toEqual(before.hand)
   })
 
   it('ACT-6 缺口：翻面改了分數後才丟出寫入錯誤', async () => {

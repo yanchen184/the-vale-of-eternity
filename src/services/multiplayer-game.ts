@@ -11,7 +11,7 @@ import { getAllBaseCards, getBaseCardById } from '@/data/cards'
 import { DLC_CARDS_BY_ID } from '@/data/dlc-cards'
 import type { CardInstance, CardTemplate, CardEffect } from '@/types/cards'
 import { CardLocation, StoneType, Element, EffectType, EffectTrigger } from '@/types/cards'
-import { effectProcessor, EffectProcessor, type EffectContext } from './effect-processor'
+import { effectProcessor } from './effect-processor'
 import { type PlayerColor, getColorByIndex } from '@/types/player-color'
 import type { ScoreHistoryEntry } from '@/types/game'
 import { selectStonePayment, applyStonePayment, refundStonePayment, type StoneCounts } from '@/lib/stone-payment'
@@ -19,6 +19,7 @@ import { resolveFreeSummon, type FreeSummonCard, type FreeSummonChoice, type Sum
 import { countStones, effectiveSummonCost, excessStones, stoneLimit } from '@/lib/card-rules'
 import { rankFinalStandings, type FinalRankingInput, type FinalStanding } from '@/lib/final-ranking'
 import { drawCards, locationUpdatesForDraw, shouldEndGame } from './round-transition'
+import { applyOnScoreEffects } from './resolution-effects'
 
 // ============================================
 // CONSTANTS
@@ -530,6 +531,11 @@ function assertStonesWithinLimit(stones: StonePool | undefined, fieldCards: read
   }
 }
 
+function assertPlayerStonesWithinLimit(game: ResolutionEntryGame, player: PlayerState): void {
+  const field = Array.isArray(player.field) ? player.field : []
+  assertStonesWithinLimit(player.stones, fieldTemplatesOf(field, game.cards ?? {}))
+}
+
 /** 行動或結算階段、輪到 playerId 時，回傳該玩家；否則拋錯。 */
 function currentActingPlayer(game: ResolutionEntryGame, playerId: string): PlayerState {
   if (game.status !== 'ACTION' && game.status !== 'RESOLUTION') {
@@ -555,6 +561,9 @@ function applyTame(
   cardInstanceId: string,
   freeSummon: FreeSummonChoice | undefined
 ): SummonOutcome {
+  if (game.status !== 'ACTION') {
+    throw new Error('只有行動階段可以召喚')
+  }
   const player = currentActingPlayer(game, playerId)
   const cards = game.cards ?? {}
   const hand = Array.isArray(player.hand) ? player.hand : []
@@ -647,6 +656,139 @@ function applyReturnToHand(game: ResolutionEntryGame, playerId: string, cardInst
     player.hand = [...(Array.isArray(player.hand) ? player.hand : []), cardInstanceId]
   }
   game.updatedAt = Date.now()
+}
+
+function onScoreEffectsOf(card: CardInstanceData | undefined): CardEffect[] {
+  const template = card ? getBaseCardById(card.cardId) : undefined
+  return (template?.effects ?? []).filter(e => e.trigger === EffectTrigger.ON_SCORE && e.isImplemented === true)
+}
+
+/** 場上新符合發動條件、尚未列入待處理或已處理的條件結算牌。 */
+function newlyActivatableCards(player: PlayerState, cards: Record<string, CardInstanceData>, known: readonly string[]): string[] {
+  return (player.field ?? []).filter(id =>
+    !known.includes(id) &&
+    onScoreEffectsOf(cards[id]).some(e => e.isConditional === true && canActivateConditionalEffect(e, player)))
+}
+
+function resolutionLogDetails(effects: readonly CardEffect[]): string {
+  return effects.flatMap(effect => {
+    if (effect.type === EffectType.EARN_STONES && effect.stones) {
+      return [`獲得 ${effect.stones.map(s => `${s.amount}×${s.type}`).join(' + ')} 石頭`]
+    }
+    if (effect.type === EffectType.CONDITIONAL_AREA && effect.value) return [`獲得 ${effect.value} 分`]
+    if (effect.type === EffectType.EXCHANGE_STONES && effect.value) return [`棄掉 1×ONE 石頭，獲得 ${effect.value} 分`]
+    return []
+  }).join('、')
+}
+
+/** 發動結算牌的回合結束效果：更新石頭、分數、紀錄，並把新符合條件的牌加入待處理。 */
+function activateOnScoreCard(
+  game: ResolutionEntryGame,
+  player: PlayerState,
+  playerId: string,
+  cardInstanceId: string,
+  effects: readonly CardEffect[]
+): void {
+  const cards = game.cards ?? {}
+  const outcome = applyOnScoreEffects(player, cards, cardInstanceId, effects, EMPTY_STONE_POOL)
+  player.stones = outcome.stones
+  player.score = outcome.score
+  if (!outcome.allSuccessful) return
+
+  const template = getBaseCardById(cards[cardInstanceId].cardId)
+  const cardName = template?.nameTw || template?.name || '未知卡片'
+  const now = Date.now()
+  if (outcome.scoreChange > 0) {
+    const reason = `${cardName} 回合結束效果`
+    player.scoreHistory = [...(player.scoreHistory ?? []), {
+      timestamp: now,
+      round: game.currentRound,
+      previousScore: outcome.score - outcome.scoreChange,
+      newScore: outcome.score,
+      delta: outcome.scoreChange,
+      reason,
+    }]
+    game.scoreGainEffect = {
+      isActive: true,
+      cardName: template?.name || 'Unknown Card',
+      cardNameTw: cardName,
+      scoreChange: outcome.scoreChange,
+      reason,
+      ...(template?.imageUrl ? { imageUrl: template.imageUrl } : {}),
+      timestamp: now,
+    }
+  }
+  cards[cardInstanceId] = { ...cards[cardInstanceId], hasActivatedEffect: true }
+  game.actionLog = [...(game.actionLog ?? []), {
+    id: `${now}_${playerId}_resolution`,
+    timestamp: now,
+    round: game.currentRound,
+    playerId,
+    playerName: player.name || '未知玩家',
+    action: 'resolution',
+    cardName,
+    details: resolutionLogDetails(effects),
+  }]
+
+  if (outcome.stonesGained > 0) {
+    const state = game.resolutionState!
+    const pending = state.pendingCards?.[playerId] ?? []
+    const processed = state.processedCards?.[playerId] ?? []
+    const added = newlyActivatableCards(player, cards, [...pending, ...processed, cardInstanceId])
+    if (added.length > 0) {
+      state.pendingCards = { ...(state.pendingCards ?? {}), [playerId]: [...pending, ...added] }
+    }
+  }
+}
+
+/** 在 transaction 內處理輪到的玩家的一張結算牌。 */
+function applyResolutionCard(game: ResolutionEntryGame, playerId: string, cardInstanceId: string, activate: boolean): void {
+  if (game.status !== 'RESOLUTION') {
+    throw new Error('Not in resolution phase')
+  }
+  if (game.playerIds[game.currentPlayerIndex] !== playerId) {
+    throw new Error('Not your turn for resolution')
+  }
+  if (!game.resolutionState) {
+    throw new Error('Resolution state not initialized')
+  }
+  const pending = game.resolutionState.pendingCards?.[playerId] ?? []
+  const processed = game.resolutionState.processedCards?.[playerId] ?? []
+  if (!pending.includes(cardInstanceId)) {
+    throw new Error('Card does not have pending resolution effect')
+  }
+  if (processed.includes(cardInstanceId)) {
+    throw new Error('Card already processed')
+  }
+  game.updatedAt = Date.now()
+  if (!activate) return
+
+  const player = game.players?.[playerId]
+  const card = game.cards?.[cardInstanceId]
+  if (!player || !card) {
+    throw new Error('Card not found')
+  }
+  const effects = onScoreEffectsOf(card)
+  if (effects.length === 0) {
+    throw new Error('Card does not have implemented ON_SCORE effects')
+  }
+
+  if (effects.some(e => e.type === EffectType.RECOVER_CARD)) {
+    const field = player.field ?? []
+    if (!field.includes(cardInstanceId)) {
+      throw new Error('Card not found on field')
+    }
+    player.field = field.filter(id => id !== cardInstanceId)
+    player.hand = [...(player.hand ?? []), cardInstanceId]
+    game.cards![cardInstanceId] = { ...card, location: CardLocation.HAND }
+  } else {
+    activateOnScoreCard(game, player, playerId, cardInstanceId, effects)
+  }
+
+  game.resolutionState.processedCards = {
+    ...(game.resolutionState.processedCards ?? {}),
+    [playerId]: [...processed, cardInstanceId],
+  }
 }
 
 // ============================================
@@ -2406,26 +2548,13 @@ export class MultiplayerGameService {
    * Pass turn (Action Phase)
    */
   async passTurn(gameId: string, playerId: string): Promise<void> {
-    await this.assertPlayerWithinStoneLimit(gameId, playerId)
-
-    // Clear currentDrawnCards when player ends their turn
-    await update(ref(database, `games/${gameId}/players/${playerId}`), {
-      currentDrawnCards: [],
-    })
-
-    await runTransaction(ref(database, `games/${gameId}`), (game: GameRoom | null) => {
+    await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
       if (!game) return game
 
-      if (game.status !== 'ACTION' && game.status !== 'RESOLUTION') {
-        throw new Error('Not in action or resolution phase')
-      }
-
+      const player = currentActingPlayer(game, playerId)
       const currentPlayerIndex = game.currentPlayerIndex
-      const expectedPlayerId = game.playerIds[currentPlayerIndex]
-
-      if (playerId !== expectedPlayerId) {
-        throw new Error('Not your turn')
-      }
+      assertPlayerStonesWithinLimit(game, player)
+      player.currentDrawnCards = []
 
       if (game.status === 'RESOLUTION') {
         assertResolutionCardsProcessed(game, playerId)
@@ -2477,82 +2606,8 @@ export class MultiplayerGameService {
 
 
   /**
-   * Re-check conditional ON_SCORE cards for a specific player
-   * Called after processing an ON_SCORE effect that might have changed player state (e.g., earned stones)
-   * This allows cards like F009 (Burning Skull) to light up if conditions are now met
-   */
-  private async recheckConditionalCards(gameId: string, playerId: string): Promise<void> {
-    const gameRef = ref(database, `games/${gameId}`)
-    const gameSnapshot = await get(gameRef)
-    if (!gameSnapshot.exists()) return
-
-    const game = gameSnapshot.val() as GameRoom
-    if (!game.resolutionState) return
-
-    // Get current pending and processed cards
-    const currentPending = game.resolutionState.pendingCards?.[playerId] || []
-    const currentProcessed = game.resolutionState.processedCards?.[playerId] || []
-
-    // Get updated player state (with new stones)
-    const playerRef = ref(database, `games/${gameId}/players/${playerId}`)
-    const playerSnapshot = await get(playerRef)
-    if (!playerSnapshot.exists()) return
-
-    const player = playerSnapshot.val() as PlayerState
-    const newPending: string[] = [...currentPending]
-
-    // Check all cards in player's field for conditional effects that can now be activated
-    for (const cardInstanceId of player.field ?? []) {
-      // Skip if already pending or already processed
-      if (currentPending.includes(cardInstanceId) || currentProcessed.includes(cardInstanceId)) {
-        continue
-      }
-
-      const cardRef = ref(database, `games/${gameId}/cards/${cardInstanceId}`)
-      const cardSnapshot = await get(cardRef)
-      if (!cardSnapshot.exists()) continue
-
-      const card = cardSnapshot.val() as CardInstanceData
-      const template = getAllBaseCards().find(c => c.id === card.cardId)
-      if (!template) continue
-
-      // Check if has conditional ON_SCORE effects
-      const onScoreEffects = template.effects.filter(
-        effect => effect.trigger === EffectTrigger.ON_SCORE &&
-                  effect.isImplemented === true &&
-                  effect.isConditional === true
-      )
-
-      if (onScoreEffects.length > 0) {
-        // Check if any conditional effect can now be activated
-        const canActivateNow = onScoreEffects.some(effect =>
-          canActivateConditionalEffect(effect, player)
-        )
-
-        if (canActivateNow) {
-          newPending.push(cardInstanceId)
-          console.log(`[MultiplayerGame] 🔥 Conditional card ${cardInstanceId} (${card.cardId}) can now activate! Adding to pending list.`)
-        }
-      }
-    }
-
-    // Update pending list if changed
-    if (newPending.length > currentPending.length) {
-      await update(ref(database, `games/${gameId}/resolutionState/pendingCards`), {
-        [playerId]: newPending
-      })
-      console.log(`[MultiplayerGame] ✅ Updated pending cards for player ${playerId}: ${currentPending.length} → ${newPending.length}`)
-    }
-  }
-
-  /**
-   * Process a resolution card's effect (player chose to activate or skip)
-   * For RECOVER_CARD effect: activate=true returns card to hand, activate=false keeps card on field
-   * Only activate=true marks the card as processed
-   * @param gameId Game ID
-   * @param playerId Player ID who owns the card
-   * @param cardInstanceId Card instance ID to process
-   * @param activate Whether to activate the effect (true = return to hand, false = stay on field)
+   * 處理一張結算牌：activate=true 發動效果並標為已處理；false 只延後，牌留在待處理清單。
+   * 檢查、效果與重新檢查條件牌都在同一筆 transaction 內。
    */
   async processResolutionCard(
     gameId: string,
@@ -2560,259 +2615,13 @@ export class MultiplayerGameService {
     cardInstanceId: string,
     activate: boolean
   ): Promise<void> {
-    // Get game room data
-    const gameRef = ref(database, `games/${gameId}`)
-    const gameSnapshot = await get(gameRef)
-    if (!gameSnapshot.exists()) {
+    const result = await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
+      if (!game) return game
+      applyResolutionCard(game, playerId, cardInstanceId, activate)
+      return game
+    })
+    if (!result.committed) {
       throw new Error('Game not found')
-    }
-    const game = gameSnapshot.val() as GameRoom
-
-    if (game.status !== 'RESOLUTION') {
-      throw new Error('Not in resolution phase')
-    }
-
-    if (!game.resolutionState) {
-      throw new Error('Resolution state not initialized')
-    }
-
-    // Check if card is in pending list
-    const pending = game.resolutionState.pendingCards?.[playerId] || []
-    const processed = game.resolutionState.processedCards?.[playerId] || []
-
-    if (!pending.includes(cardInstanceId)) {
-      throw new Error('Card does not have pending resolution effect')
-    }
-
-    if (processed.includes(cardInstanceId)) {
-      throw new Error('Card already processed')
-    }
-
-    if (activate) {
-      // Get card data to determine effect type
-      const cardRef = ref(database, `games/${gameId}/cards/${cardInstanceId}`)
-      const cardSnapshot = await get(cardRef)
-      if (!cardSnapshot.exists()) {
-        throw new Error('Card not found')
-      }
-      const cardData = cardSnapshot.val() as CardInstanceData
-      const template = getAllBaseCards().find(c => c.id === cardData.cardId)
-      if (!template) {
-        throw new Error('Card template not found')
-      }
-
-      // Find ALL ON_SCORE effects (some cards like F005 have multiple)
-      const onScoreEffects = template.effects.filter(e => e.trigger === EffectTrigger.ON_SCORE && e.isImplemented === true)
-      if (onScoreEffects.length === 0) {
-        throw new Error('Card does not have implemented ON_SCORE effects')
-      }
-
-      const updates: { [path: string]: any } = {}
-      let allSuccessful = true
-      let hasStoneChange = false
-
-      // Check if any effect is RECOVER_CARD type
-      const hasRecoverEffect = onScoreEffects.some(e => e.type === EffectType.RECOVER_CARD)
-
-      if (hasRecoverEffect) {
-        // RECOVER_CARD: Return card to hand (only process this effect, ignore others)
-        const playerRef = ref(database, `games/${gameId}/players/${playerId}`)
-        const playerSnapshot = await get(playerRef)
-        if (!playerSnapshot.exists()) {
-          throw new Error('Player not found')
-        }
-        const player = playerSnapshot.val() as PlayerState
-
-        const field = player.field ?? []
-        if (!field.includes(cardInstanceId)) {
-          throw new Error('Card not found on field')
-        }
-
-        updates[`games/${gameId}/players/${playerId}/field`] = field.filter(id => id !== cardInstanceId)
-        updates[`games/${gameId}/players/${playerId}/hand`] = [...(player.hand ?? []), cardInstanceId]
-        updates[`games/${gameId}/cards/${cardInstanceId}/location`] = CardLocation.HAND
-
-        console.log(`[MultiplayerGame] RECOVER_CARD: ${cardInstanceId} returned to hand for player ${playerId}`)
-      } else {
-        // Execute ALL non-RECOVER_CARD ON_SCORE effects (e.g., F005 has EARN_STONES + CONDITIONAL_AREA)
-        // First, get all required data for EffectContext
-        const playersRef = ref(database, `games/${gameId}/players`)
-        const cardsRef = ref(database, `games/${gameId}/cards`)
-        const [playersSnapshot, cardsSnapshot] = await Promise.all([
-          get(playersRef),
-          get(cardsRef)
-        ])
-
-        if (!playersSnapshot.exists() || !cardsSnapshot.exists()) {
-          throw new Error('Game data not found')
-        }
-
-        const allPlayers = playersSnapshot.val() as { [playerId: string]: PlayerState }
-        const gameCards = cardsSnapshot.val() as { [instanceId: string]: CardInstanceData }
-
-        const currentPlayerState = allPlayers[playerId]
-        if (!currentPlayerState) {
-          throw new Error('Player not found in game')
-        }
-
-        // Create proper EffectContext
-        const effectContext: EffectContext = {
-          gameId,
-          playerId,
-          cardInstanceId,
-          currentPlayerState,
-          allPlayers,
-          gameCards,
-        }
-
-        // Execute ALL ON_SCORE effects in sequence
-        const effectProcessor = new EffectProcessor()
-        let totalScoreChange = 0
-        // Note: allSuccessful and hasStoneChange are already declared in outer scope
-
-        for (const onScoreEffect of onScoreEffects) {
-          console.log(`[MultiplayerGame] Processing ON_SCORE effect: ${onScoreEffect.type} for card ${cardInstanceId}`)
-          const result = await effectProcessor.processEffect(onScoreEffect, effectContext)
-
-          if (result.success) {
-            console.log(`[MultiplayerGame] ✅ ${onScoreEffect.type}: Effect executed successfully for ${cardInstanceId}`, result)
-            // Accumulate score changes
-            if (result.scoreChange) {
-              totalScoreChange += result.scoreChange
-            }
-            // Track if any stones were earned (for re-checking conditional cards)
-            if (result.stonesGained) {
-              const stonesGainedTotal = Object.values(result.stonesGained).reduce((sum, val) => sum + (val || 0), 0)
-              if (stonesGainedTotal > 0) {
-                hasStoneChange = true
-              }
-            }
-          } else {
-            console.error(`[MultiplayerGame] ❌ ${onScoreEffect.type}: Effect execution failed for ${cardInstanceId}`, result.error)
-            allSuccessful = false
-          }
-        }
-
-        // Add to score history and trigger visual effects (lightning + score track)
-        if (allSuccessful && totalScoreChange > 0) {
-          // Get current player data and game state
-          const playerRef = ref(database, `games/${gameId}/players/${playerId}`)
-          const playerSnapshot = await get(playerRef)
-
-          if (playerSnapshot.exists()) {
-            const playerData: PlayerState = playerSnapshot.val()
-            const currentHistory = playerData.scoreHistory || []
-
-            // Get card info for history
-            const cardData = gameCards[cardInstanceId]
-            const cardTemplate = cardData ? getBaseCardById(cardData.cardId) : null
-            const cardName = cardTemplate?.nameTw || cardTemplate?.name || '未知卡片'
-            const cardNameEn = cardTemplate?.name || 'Unknown Card'
-            const cardImageUrl = cardTemplate?.imageUrl
-
-            // Previous score is current score minus the change that was just applied
-            const newScore = playerData.score || 0
-            const previousScore = newScore - totalScoreChange
-
-            // Add to score history with proper ScoreHistoryEntry format
-            const newHistoryEntry: ScoreHistoryEntry = {
-              timestamp: Date.now(),
-              round: game.currentRound,
-              previousScore,
-              newScore,
-              delta: totalScoreChange,
-              reason: `${cardName} 回合結束效果`,
-            }
-
-            const updatedHistory = [...currentHistory, newHistoryEntry]
-
-            // Update player's score history
-            updates[`games/${gameId}/players/${playerId}/scoreHistory`] = updatedHistory
-
-            // Set score gain effect on GameRoom for synchronized visual effects
-            updates[`games/${gameId}/scoreGainEffect`] = {
-              isActive: true,
-              cardName: cardNameEn,
-              cardNameTw: cardName,
-              scoreChange: totalScoreChange,
-              reason: `${cardName} 回合結束效果`,
-              imageUrl: cardImageUrl,
-              timestamp: Date.now(),
-            }
-
-            console.log(`[MultiplayerGame] ✅ Added ON_SCORE to scoreHistory + score gain effect: ${cardName} +${totalScoreChange} points (${previousScore} → ${newScore})`)
-          }
-        }
-
-        // Mark this card's effect as activated (stops breathing animation) if all effects succeeded
-        if (allSuccessful) {
-          updates[`games/${gameId}/cards/${cardInstanceId}/hasActivatedEffect`] = true
-          console.log(`[MultiplayerGame] ✅ All ${onScoreEffects.length} ON_SCORE effects executed successfully, marked hasActivatedEffect=true`)
-        }
-
-        // Add action log entry for ON_SCORE effects (v6.31.0)
-        if (allSuccessful) {
-          const cardData = gameCards[cardInstanceId]
-          const cardTemplate = cardData ? getBaseCardById(cardData.cardId) : null
-          const cardName = cardTemplate?.nameTw || cardTemplate?.name || '未知卡片'
-
-          // Get player name
-          const playerRef = ref(database, `games/${gameId}/players/${playerId}`)
-          const playerSnapshot = await get(playerRef)
-          const playerData = playerSnapshot.exists() ? playerSnapshot.val() as PlayerState : null
-          const playerName = playerData?.name || '未知玩家'
-
-          // Build details string based on effects
-          const effectDetails: string[] = []
-          for (const effect of onScoreEffects) {
-            if (effect.type === EffectType.EARN_STONES && effect.stones) {
-              const stoneStr = effect.stones.map(s => `${s.amount}×${s.type}`).join(' + ')
-              effectDetails.push(`獲得 ${stoneStr} 石頭`)
-            } else if (effect.type === EffectType.CONDITIONAL_AREA && effect.value) {
-              effectDetails.push(`獲得 ${effect.value} 分`)
-            } else if (effect.type === EffectType.EXCHANGE_STONES && effect.value) {
-              effectDetails.push(`棄掉 1×ONE 石頭，獲得 ${effect.value} 分`)
-            } else if (effect.type === EffectType.RECOVER_CARD) {
-              effectDetails.push(`回手牌`)
-            }
-          }
-
-          const newLogEntry: ActionLogEntry = {
-            id: `${Date.now()}_${playerId}_resolution`,
-            timestamp: Date.now(),
-            round: game.currentRound,
-            playerId,
-            playerName,
-            action: 'resolution',
-            cardName,
-            details: effectDetails.join('、'),
-          }
-
-          const currentLog = game.actionLog || []
-          updates[`games/${gameId}/actionLog`] = [...currentLog, newLogEntry]
-          console.log(`[MultiplayerGame] ✅ Added resolution action to log: ${playerName} - ${cardName} (${effectDetails.join('、')})`)
-        }
-      }
-
-      // Mark card as processed
-      updates[`games/${gameId}/resolutionState/processedCards/${playerId}`] = [...processed, cardInstanceId]
-      updates[`games/${gameId}/updatedAt`] = Date.now()
-
-      await update(ref(database), updates)
-
-      // After processing, re-check conditional cards if player state changed (earned stones)
-      // This allows F009 (Burning Skull) to light up if player now has 1-stone after F005 gave them one
-      if (allSuccessful && hasStoneChange) {
-        console.log(`[MultiplayerGame] Player ${playerId} gained stones, re-checking conditional cards...`)
-        await this.recheckConditionalCards(gameId, playerId)
-      }
-    } else {
-      // Card stays on field, NOT marked as processed
-      // Player must eventually choose "Yes" for all RECOVER_CARD effects
-      // Choosing "No" just defers the decision (allows choosing order)
-      console.log(`[MultiplayerGame] Resolution deferred: ${cardInstanceId} stays on field for player ${playerId}, will ask again`)
-      // Just update timestamp to trigger UI refresh
-      await update(ref(database, `games/${gameId}`), { updatedAt: Date.now() })
     }
   }
 
@@ -2821,9 +2630,7 @@ export class MultiplayerGameService {
    * Moves to next player's resolution, or starts next round if all done
    */
   async finishResolution(gameId: string, playerId: string): Promise<void> {
-    await this.assertPlayerWithinStoneLimit(gameId, playerId)
-
-    await runTransaction(ref(database, `games/${gameId}`), (game: GameRoom | null) => {
+    await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
       if (!game) return game
 
       if (game.status !== 'RESOLUTION') {
@@ -2837,6 +2644,9 @@ export class MultiplayerGameService {
         throw new Error('Not your turn for resolution')
       }
 
+      const player = game.players?.[playerId]
+      if (!player) throw new Error('Player not found')
+      assertPlayerStonesWithinLimit(game, player)
       assertResolutionCardsProcessed(game, playerId)
 
       // Mark player as finished resolution
