@@ -5,7 +5,7 @@
  */
 console.log('[services/multiplayer-game.ts] v4.27.0 loaded')
 
-import { ref, set, get, update, onValue, off, runTransaction } from 'firebase/database'
+import { ref, set, get, update, onValue, off, runTransaction, type TransactionResult } from 'firebase/database'
 import { database } from '@/lib/firebase'
 import { getAllBaseCards, getBaseCardById } from '@/data/cards'
 import { DLC_CARDS_BY_ID } from '@/data/dlc-cards'
@@ -822,6 +822,28 @@ function applyResolutionCard(game: ResolutionEntryGame, playerId: string, cardIn
 // FIREBASE OPERATIONS
 // ============================================
 
+/**
+ * runTransaction 因資料已變而重跑 update 時不接錯誤，update 拋錯會讓 promise 不結束。
+ * 這裡在 update 內接住錯誤、回傳 undefined 中止交易，結束後再拋出。
+ */
+async function runGuardedTransaction<T>(
+  path: string,
+  apply: (value: T | null) => T | null | undefined
+): Promise<TransactionResult> {
+  let failure: { error: unknown } | undefined
+  const result = await runTransaction(ref(database, path), (value: T | null) => {
+    failure = undefined
+    try {
+      return apply(value)
+    } catch (error) {
+      failure = { error }
+      return undefined
+    }
+  })
+  if (failure) throw failure.error
+  return result
+}
+
 export class MultiplayerGameService {
   /**
    * Create a new game room
@@ -831,7 +853,8 @@ export class MultiplayerGameService {
     hostId: string,
     hostName: string,
     maxPlayers: 2 | 3 | 4,
-    isExpansionMode: boolean = false
+    isExpansionMode: boolean = false,
+    isSinglePlayer: boolean = false
   ): Promise<{ gameId: string; roomCode: string }> {
     const gameId = `game_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
 
@@ -870,6 +893,7 @@ export class MultiplayerGameService {
       maxPlayers,
       playerIds: [hostId],
       isExpansionMode,
+      ...(isSinglePlayer ? { isSinglePlayer } : {}),
       ...(availableArtifacts ? { availableArtifacts } : {}),
       ...(isExpansionMode ? { artifactSelections: {} } : {}),
       huntingPhase: null,
@@ -1097,7 +1121,7 @@ export class MultiplayerGameService {
       selectedBy: playerId,
     })
 
-    await runTransaction(ref(database, `games/${gameId}`), (game: GameRoom | null) => {
+    await runGuardedTransaction(`games/${gameId}`, (game: GameRoom | null) => {
       if (!game) return game
 
       if (game.status !== 'HUNTING' || !game.huntingPhase) {
@@ -1549,7 +1573,7 @@ export class MultiplayerGameService {
     let outcome: SummonOutcome | undefined
     let round = 0
 
-    const result = await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
+    const result = await runGuardedTransaction(`games/${gameId}`, (game: ResolutionEntryGame | null) => {
       if (!game) return game
       outcome = applyTame(game, playerId, cardInstanceId, freeSummon)
       round = game.currentRound
@@ -1649,7 +1673,7 @@ export class MultiplayerGameService {
     playerId: string,
     cardInstanceId: string
   ): Promise<void> {
-    const result = await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
+    const result = await runGuardedTransaction(`games/${gameId}`, (game: ResolutionEntryGame | null) => {
       if (!game) return game
       applyReturnToHand(game, playerId, cardInstanceId)
       return game
@@ -2503,7 +2527,7 @@ export class MultiplayerGameService {
    * Pass turn (Action Phase)
    */
   async passTurn(gameId: string, playerId: string): Promise<void> {
-    await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
+    await runGuardedTransaction(`games/${gameId}`, (game: ResolutionEntryGame | null) => {
       if (!game) return game
 
       const player = currentActingPlayer(game, playerId)
@@ -2570,7 +2594,7 @@ export class MultiplayerGameService {
     cardInstanceId: string,
     activate: boolean
   ): Promise<void> {
-    const result = await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
+    const result = await runGuardedTransaction(`games/${gameId}`, (game: ResolutionEntryGame | null) => {
       if (!game) return game
       applyResolutionCard(game, playerId, cardInstanceId, activate)
       return game
@@ -2585,7 +2609,7 @@ export class MultiplayerGameService {
    * Moves to next player's resolution, or starts next round if all done
    */
   async finishResolution(gameId: string, playerId: string): Promise<void> {
-    await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
+    await runGuardedTransaction(`games/${gameId}`, (game: ResolutionEntryGame | null) => {
       if (!game) return game
 
       if (game.status !== 'RESOLUTION') {
@@ -2631,7 +2655,7 @@ export class MultiplayerGameService {
    * Only callable by host during RESOLUTION phase
    */
   async endGame(gameId: string): Promise<void> {
-    await runTransaction(ref(database, `games/${gameId}`), (game: GameRoom | null) => {
+    await runGuardedTransaction(`games/${gameId}`, (game: GameRoom | null) => {
       if (!game) {
         throw new Error('Game not found')
       }
@@ -2804,7 +2828,7 @@ export class MultiplayerGameService {
     playerId: string,
     coinType: StoneType
   ): Promise<void> {
-    const result = await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
+    const result = await runGuardedTransaction(`games/${gameId}`, (game: ResolutionEntryGame | null) => {
       if (!game) return game
       const player = currentActingPlayer(game, playerId)
       const updatedStones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
@@ -2833,7 +2857,7 @@ export class MultiplayerGameService {
     // 只改自己的玩家節點，非自己回合時規則也允許（例如別人的效果讓石頭超過上限）
     const cardsSnapshot = await get(ref(database, `games/${gameId}/cards`))
     const cards: Record<string, CardInstanceData> = cardsSnapshot.exists() ? cardsSnapshot.val() : {}
-    const result = await runTransaction(ref(database, `games/${gameId}/players/${playerId}`), (player: PlayerState | null) => {
+    const result = await runGuardedTransaction(`games/${gameId}/players/${playerId}`, (player: PlayerState | null) => {
       if (!player) return player
       const stones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
       if (stones[coinType] <= 0) {
@@ -3522,14 +3546,13 @@ export class MultiplayerGameService {
     return usedArtifacts
   }
 
-  /**
-   * Update game room fields
-   * @param gameId - Game room ID
-   * @param updates - Partial GameRoom fields to update
-   */
-  async updateGameRoom(gameId: string, updates: Partial<GameRoom>): Promise<void> {
-    const gameRef = ref(database, `games/${gameId}`)
-    await update(gameRef, updates)
+  /** 輪到的玩家開關計分視窗，所有玩家同步顯示。 */
+  async setScoreModalVisible(gameId: string, playerId: string, show: boolean): Promise<void> {
+    const snapshot = await get(ref(database, `games/${gameId}/players/${playerId}`))
+    if (!snapshot.exists()) {
+      throw new Error('Player not found')
+    }
+    await update(ref(database, `games/${gameId}`), { showScoreModal: show, updatedAt: Date.now() })
   }
 
   /**
@@ -4100,6 +4123,11 @@ export class MultiplayerGameService {
     })
 
     console.log(`[MultiplayerGame] Lightning effect cleared successfully`)
+  }
+
+  /** 計分特效播完後清除。 */
+  async clearScoreGainEffect(gameId: string): Promise<void> {
+    await update(ref(database, `games/${gameId}`), { scoreGainEffect: null, updatedAt: Date.now() })
   }
 }
 

@@ -2,20 +2,21 @@
 
 ## 1. 前置整理（不需 Blaze）
 
-- [ ] 1.1 `MultiplayerGame.tsx` 的直接寫入與 `updateGameRoom` 呼叫改成具名服務方法
-- [ ] 1.2 `EffectProcessor` 的召喚效果改由 `tameCard` 內執行
-- [ ] 1.3 `artifact-processor.ts` 與動作紀錄改由服務方法寫入
-- [ ] 1.4 `adjustPlayerScore` 改為具名動作或移除
+- [x] 1.1 `MultiplayerGame.tsx` 的 `updateGameRoom` 呼叫改成具名服務方法（`setScoreModalVisible`、`clearScoreGainEffect`），`updateGameRoom` 已移除；頁面剩下的直接寫入只在開發測試面板，伺服器模式不顯示該面板
+- [x] 1.2 召喚效果由 `tameCard` 內的 `effectProcessor` 執行，伺服器模式在函式內執行
+- [x] 1.3 `artifact-processor.ts` 只由 `useArtifact` 服務方法呼叫；`game-log-service.ts` 沒有呼叫端
+- [x] 1.4 `adjustPlayerScore` 保留為具名動作，只能改自己的分數（見 design.md「仍未處理」）
 
 ## 2. 函式與規則（emulator 驗證）
 
-- [ ] 2.1 `functions/`：`gameAction` callable、方法白名單、uid 檢查、esbuild 打包服務程式
-- [ ] 2.2 只准伺服器寫入的規則版本
-- [ ] 2.3 用戶端建置參數切換呼叫方式
-- [ ] 2.4 emulator 測試（直接寫入被拒、冒充被拒、既有服務測試經函式執行）與 CI
+- [x] 2.1 `functions/`：`gameAction` callable、方法白名單、uid 檢查、esbuild 打包服務程式
+- [x] 2.2 只准伺服器寫入的規則版本 `database.rules.server.json`
+- [x] 2.3 用戶端以 `VITE_SERVER_ACTIONS=true` 切換呼叫方式
+- [x] 2.4 emulator 測試（直接寫入被拒、冒充被拒、既有服務測試經函式執行、同時送出）與 CI
+- [x] 2.5 交易內拋出的錯誤在資料變動重跑時也會回傳給呼叫端（`runGuardedTransaction`）
 
 ## 3. 上線（需尊上決定）
 
 - [ ] 3.1 專案升級 Blaze，設定預算警示
 - [ ] 3.2 預設服務帳戶授予 Service Account Token Creator
-- [ ] 3.3 在沒有進行中房間時，同時部署規則、函式與前端
+- [ ] 3.3 在沒有進行中房間時，同時部署規則、函式與以 `VITE_SERVER_ACTIONS=true` 建置的前端

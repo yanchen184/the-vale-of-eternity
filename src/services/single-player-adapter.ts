@@ -5,9 +5,9 @@
  */
 console.log('[services/single-player-adapter.ts] v1.0.0 loaded')
 
-import { ref, update, get } from 'firebase/database'
+import { ref, get } from 'firebase/database'
 import { database } from '@/lib/firebase'
-import { multiplayerGameService } from './multiplayer-game'
+import { multiplayerGameService } from './game-service'
 import { ensureSignedIn } from './identity'
 
 /**
@@ -22,15 +22,7 @@ export async function createSinglePlayerGame(
 
   const playerId = await ensureSignedIn()
 
-  // Create a multiplayer room with correct parameter order
-  // createRoom(hostId, hostName, maxPlayers, isExpansionMode)
-  const { gameId, roomCode } = await multiplayerGameService.createRoom(playerId, playerName, 2, expansionMode)
-
-  // Mark as single player mode
-  const gameRef = ref(database, `games/${gameId}`)
-  await update(gameRef, {
-    isSinglePlayer: true,
-  })
+  const { gameId, roomCode } = await multiplayerGameService.createRoom(playerId, playerName, 2, expansionMode, true)
 
   // Start the game to initialize deck, market, and artifacts
   await multiplayerGameService.startGame(gameId, playerId)

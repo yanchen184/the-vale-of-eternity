@@ -14,6 +14,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/emulator/**/*.test.ts'],
+    exclude: ['tests/emulator/server/**'],
     setupFiles: ['tests/emulator/act-as-player.ts'],
     env: {
       VITE_RTDB_EMULATOR_HOST: process.env.FIREBASE_DATABASE_EMULATOR_HOST ?? '',

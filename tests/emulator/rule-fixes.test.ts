@@ -112,6 +112,15 @@ describe('免費召喚', () => {
     expect([cards[egg].location, cards[dragon].location]).toEqual(['DISCARD', 'FIELD'])
   })
 
+  it('FREE-1b 選擇帶值為 undefined 的欄位（經 gameAction 會編碼成 null）仍可召喚', async () => {
+    const { gameId, card: egg } = await arrangeSummon([], 'D001', {})
+    const [dragon] = await withHand(gameId, egg, ['D002'])
+
+    await service.tameCard(gameId, 'p0', egg, { targetId: dragon, discardId: undefined, then: undefined })
+
+    expect((await readPlayer(gameId, 'p0')).field).toEqual([dragon])
+  })
+
   it('FREE-2 龍蛋 D001 手牌沒有龍卡：基本版與擴充版都不能召喚，狀態不變', async () => {
     const base = await arrangeSummon([], 'D001', {})
     await withHand(base.gameId, base.card, ['F001'])

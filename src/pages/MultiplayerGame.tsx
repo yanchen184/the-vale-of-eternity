@@ -11,12 +11,12 @@ import { ref, onValue, off, get, update } from 'firebase/database'
 import { database } from '@/lib/firebase'
 import { ensureSignedIn } from '@/services/identity'
 import {
-  multiplayerGameService,
   type GameRoom,
   type PlayerState,
   type CardInstanceData,
   getElementSellValue,
 } from '@/services/multiplayer-game'
+import { multiplayerGameService, SERVER_ACTIONS } from '@/services/game-service'
 import { getCardById } from '@/data/cards/base-cards'
 import { EffectProcessor } from '@/services/effect-processor'
 import { ARTIFACTS_BY_ID } from '@/data/artifacts'
@@ -885,9 +885,7 @@ export function MultiplayerGame() {
     // If it's your turn, sync to Firebase so everyone sees it
     if (isYourTurn) {
       try {
-        await multiplayerGameService.updateGameRoom(gameId, {
-          showScoreModal: show
-        })
+        await multiplayerGameService.setScoreModalVisible(gameId, playerId, show)
       } catch (err: any) {
         console.error('Failed to sync score modal state:', err)
       }
@@ -3135,16 +3133,14 @@ export function MultiplayerGame() {
           onEffectComplete={async () => {
             // Clear score gain effect from Firebase (all players will see it cleared)
             if (gameId) {
-              await update(ref(database, `games/${gameId}`), {
-                scoreGainEffect: null,
-              })
+              await multiplayerGameService.clearScoreGainEffect(gameId)
             }
           }}
         />
       )}
 
       {/* Dev Test Panel (v6.29.0) - Only in DEV mode */}
-      {import.meta.env.DEV && isDevTestPanelOpen && (
+      {import.meta.env.DEV && !SERVER_ACTIONS && isDevTestPanelOpen && (
         <DevTestPanel
           onClose={() => setDevTestPanelOpen(false)}
           onSummonCard={handleSummonCard}

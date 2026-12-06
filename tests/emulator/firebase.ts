@@ -5,6 +5,7 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app'
 import { connectAuthEmulator, getAuth } from 'firebase/auth'
 import { connectDatabaseEmulator, getDatabase, type Database } from 'firebase/database'
+import { connectFunctionsEmulator, getFunctions } from 'firebase/functions'
 
 const PROJECT_ID = 'demo-voe'
 /** firebase.json 的 database.rules 只套用在預設實例 `<project>-default-rtdb`。 */
@@ -36,6 +37,13 @@ export const auth = getAuth(app)
 if (authEmulatorHost) {
   const [authHost, authPort] = parseHost(authEmulatorHost, 'FIREBASE_AUTH_EMULATOR_HOST')
   connectAuthEmulator(auth, `http://${authHost}:${authPort}`, { disableWarnings: true })
+}
+
+export const functions = getFunctions(app, 'asia-southeast1')
+const functionsEmulatorHost = import.meta.env.VITE_FUNCTIONS_EMULATOR_HOST
+if (functionsEmulatorHost) {
+  const [functionsHost, functionsPort] = parseHost(functionsEmulatorHost, 'FIREBASE_FUNCTIONS_EMULATOR_HOST')
+  connectFunctionsEmulator(functions, functionsHost, functionsPort)
 }
 
 /** 瀏覽器內由匿名登入帶身分；Node 測試由 actAs 切換。 */

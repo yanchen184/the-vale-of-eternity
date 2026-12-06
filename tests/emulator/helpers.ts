@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { get, onValue, ref, update } from 'firebase/database'
 import { actAs, adminDatabase, database } from './firebase'
 import { multiplayerGameService as service, type GameRoom } from '@/services/multiplayer-game'
@@ -10,9 +11,31 @@ const gameRef = (gameId: string) => ref(adminDatabase, `games/${gameId}`)
 export const readGame = async (gameId: string): Promise<GameRoom> =>
   (await get(gameRef(gameId))).val() as GameRoom
 
-/** 直接寫入測試起始狀態，路徑相對於 `games/<gameId>`。 */
-export const arrange = (gameId: string, values: Record<string, unknown>): Promise<void> =>
-  update(gameRef(gameId), values)
+/**
+ * 直接寫入測試起始狀態，路徑相對於 `games/<gameId>`。
+ * 寫入走 admin 連線；等目前身分的連線讀到與伺服器相同的值才返回，之後以該身分讀取不會拿到舊快取。
+ */
+export async function arrange(gameId: string, values: Record<string, unknown>): Promise<void> {
+  await update(gameRef(gameId), values)
+  const reader = database
+  await Promise.all(Object.keys(values).map(async path => {
+    const stored = (await get(ref(adminDatabase, `games/${gameId}/${path}`))).val()
+    await observed(ref(reader, `games/${gameId}/${path}`), stored)
+  }))
+}
+
+function observed(target: ReturnType<typeof ref>, expected: unknown): Promise<void> {
+  return new Promise(resolve => {
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      queueMicrotask(() => stop())
+      resolve()
+    }
+    const stop = onValue(target, snapshot => isDeepStrictEqual(snapshot.val(), expected) && finish(), finish)
+  })
+}
 
 /** 建立並開始一局；玩家依座位為 p0、p1…，每位玩家都比照遊戲頁面持續訂閱房間。 */
 export async function startRoom(playerCount: number, expansion = false): Promise<string> {

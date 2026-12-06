@@ -44,11 +44,35 @@
 - 冷啟動會增加閒置後第一個動作的延遲（未量測）；設定最少執行個體可避免，但會產生閒置費用。
 - 單人模式（`single-player-adapter.ts`）同樣寫入 `games/`，要一併切換。
 
-## Emulator 驗證計畫
+## 實作
 
-- `firebase.json` 加 `functions` emulator，測試以 `emulators:exec --only database,auth,functions --project demo-voe` 執行，與正式專案隔離。
-- 測試案例：
-  - 成員直接寫 `games/` 被拒；經 `gameAction` 召喚成功且扣費正確。
-  - playerId 與 uid 不符被拒；不在白名單的方法被拒。
-  - 現有 `tests/emulator` 的服務方法測試改經 `gameAction` 執行，結果不變。
-- CI 的 emulator 工作要安裝函式相依套件並建置 `functions/`。
+| 檔案 | 內容 |
+|------|------|
+| `src/services/game-actions.ts` | 白名單 `GAME_ACTIONS`：每個方法的 playerId 參數位置、是否要求呼叫者是房間玩家 |
+| `src/services/game-service.ts` | 頁面使用的服務；`VITE_SERVER_ACTIONS=true` 時白名單方法改呼叫 `gameAction`，訂閱與讀取仍直連資料庫 |
+| `functions/src/index.ts` | `gameAction`（asia-southeast1）：未登入回 `unauthenticated`；方法不在白名單、參數不是陣列、gameId 格式錯誤回 `invalid-argument`；playerId 不等於 uid、不是房間玩家回 `permission-denied`；服務方法拋錯回 `failed-precondition` 並帶原訊息 |
+| `functions/src/server-firebase.ts` | 以 `createCustomToken('game-server', { gameServer: true })` 登入 Firebase JS SDK |
+| `functions/build.mjs` | esbuild 打包，`@/lib/firebase` 換成伺服器連線 |
+| `database.rules.server.json`、`firebase.server.json` | 只准伺服器身分寫入的規則與對應的 emulator／部署設定；`firebase.json` 與 `database.rules.json` 不變 |
+
+`runTransaction` 因資料已變而重跑更新函式時，SDK 不接更新函式拋出的錯誤，呼叫端的 promise 不會結束。服務方法改用 `runGuardedTransaction`：在更新函式內接住錯誤、中止交易，結束後再拋出。直接寫入模式同樣受益。
+
+callable 用戶端（`@firebase/functions` 的 `encode`）把 `undefined`，包括物件與陣列內的值，編碼成 `null`。`gameAction` 呼叫服務方法前，把參數裡的 `null` 遞迴還原成 `undefined`（物件中值為 `null` 的欄位直接移除）。測試 FREE-1b 驗證這一點。
+
+## Emulator 驗證
+
+與正式專案隔離（`--project demo-voe`）：
+
+| 指令 | 範圍 |
+|------|------|
+| `emulators:exec --config firebase.server.json --only database,auth,functions --project demo-voe "npx vitest run --config tests/emulator/vitest.server.config.ts"` | 完整對局、既有規則修正與現況測試全部經 `gameAction` 執行；`tests/emulator/server/` 測直接寫入被拒、外人讀取、未登入、冒充、白名單、非法行動、同時結束回合、同一張結算牌同時處理、同時搶最後座位 |
+| `emulators:exec --only database,auth --project demo-voe "npx vitest run --config tests/emulator/vitest.config.ts"` | 直接寫入模式（現行正式設定）不受影響 |
+
+CI 的 emulator 工作安裝並建置 `functions/` 後兩者都跑。
+
+## 仍未處理
+
+- `adjustPlayerScore`、`togglePlayerFlip` 是桌面的手動調整功能，玩家仍可改自己的分數與翻面狀態。
+- `addActionLog`、`triggerLightningEffect` 的顯示文字由用戶端提供，伺服器不檢查內容。
+- 頁面開發測試面板（只在 `npm run dev`）仍直接寫資料庫，伺服器模式不顯示。
+- `functions/` 的 `npm audit` 回報 `@grpc/grpc-js` 高風險（經 `firebase` 套件的 Firestore 帶入，本專案未使用 Firestore）。

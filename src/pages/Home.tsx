@@ -22,7 +22,7 @@ import { Button, Input, Modal } from '@/components/ui'
 import { useLobbyStore, useToastStore } from '@/stores'
 import { getStoredPlayerName, setStoredPlayerName } from '@/services/auth'
 import { ensureSignedIn } from '@/services/identity'
-import { multiplayerGameService } from '@/services/multiplayer-game'
+import { multiplayerGameService } from '@/services/game-service'
 import { APP_VERSION } from '@/data/constants'
 import { cn } from '@/lib/utils'
 

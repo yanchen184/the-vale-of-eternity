@@ -7,7 +7,7 @@ console.log('[pages/MultiplayerLobby.tsx] v4.2.0 loaded')
 
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { multiplayerGameService } from '@/services/multiplayer-game'
+import { multiplayerGameService } from '@/services/game-service'
 import { ensureSignedIn } from '@/services/identity'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
