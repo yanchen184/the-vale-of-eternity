@@ -112,11 +112,13 @@ describe('免費召喚', () => {
     expect([cards[egg].location, cards[dragon].location]).toEqual(['DISCARD', 'FIELD'])
   })
 
-  it('FREE-2 龍蛋 D001 手牌沒有龍卡：基本版龍蛋照常上場；擴充版不能召喚', async () => {
+  it('FREE-2 龍蛋 D001 手牌沒有龍卡：基本版與擴充版都不能召喚，狀態不變', async () => {
     const base = await arrangeSummon([], 'D001', {})
     await withHand(base.gameId, base.card, ['F001'])
-    await service.tameCard(base.gameId, 'p0', base.card)
-    expect((await readPlayer(base.gameId, 'p0')).field).toEqual([base.card])
+    await expect(service.tameCard(base.gameId, 'p0', base.card)).rejects.toThrow('不能召喚這張牌')
+    const basePlayer = await readPlayer(base.gameId, 'p0')
+    expect(basePlayer.hand).toContain(base.card)
+    expect(basePlayer.field ?? []).toEqual([])
 
     const expansion = await arrangeSummon([], 'D001', {})
     await withHand(expansion.gameId, expansion.card, ['F001'])
@@ -162,6 +164,66 @@ describe('免費召喚', () => {
     const player = await readPlayer(gameId, 'p0')
     expect(player.hand).toContain(dragon)
     expect(player.stones).toMatchObject({ ONE: 2 })
+  })
+})
+
+describe('並發召喚', () => {
+  it('CONC-1 同一張小惡魔 F002 同時召喚兩次：只成功一次，只付一次費用、只拿一次效果石頭', async () => {
+    const { gameId, card } = await arrangeSummon([], 'F002', { ONE: 1 })
+
+    const results = await Promise.allSettled([
+      service.tameCard(gameId, 'p0', card),
+      service.tameCard(gameId, 'p0', card),
+    ])
+
+    expect(results.map(r => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    const player = await readPlayer(gameId, 'p0')
+    expect(player.field).toEqual([card])
+    expect(player.hand ?? []).toEqual([])
+    expect(player.stones).toMatchObject({ ONE: 2 })
+  })
+
+  it('CONC-2 同時召喚兩張不同的手牌：兩張都在場上，費用各付一次，沒有牌消失', async () => {
+    const { gameId, card: first } = await arrangeSummon([], 'D002', { SIX: 1, ONE: 3 })
+    const [second] = await withHand(gameId, first, ['A003'])
+
+    const results = await Promise.allSettled([
+      service.tameCard(gameId, 'p0', first),
+      service.tameCard(gameId, 'p0', second),
+    ])
+
+    expect(results.map(r => r.status)).toEqual(['fulfilled', 'fulfilled'])
+    const player = await readPlayer(gameId, 'p0')
+    expect([...(player.field ?? [])].sort()).toEqual([first, second].sort())
+    expect(player.hand ?? []).toEqual([])
+    expect(player.stones).toMatchObject({ ONE: 0, SIX: 0 })
+  })
+
+  it('CONC-3 同時收回同一張剛召喚的牌兩次：只退一次石頭，手牌只有一張', async () => {
+    const { gameId, card } = await arrangeSummon([], 'D002', { SIX: 1 })
+    await service.tameCard(gameId, 'p0', card)
+
+    const results = await Promise.allSettled([
+      service.returnCardToHand(gameId, 'p0', card),
+      service.returnCardToHand(gameId, 'p0', card),
+    ])
+
+    expect(results.map(r => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    const player = await readPlayer(gameId, 'p0')
+    expect(player.hand).toEqual([card])
+    expect(player.stones).toMatchObject({ SIX: 1 })
+  })
+
+  it('CONC-4 持有 3 顆時同時拿兩顆：只成功一次，停在上限 4 顆', async () => {
+    const { gameId } = await arrangeSummon([], 'D002', { ONE: 3 })
+
+    const results = await Promise.allSettled([
+      service.takeCoinFromBank(gameId, 'p0', StoneType.ONE),
+      service.takeCoinFromBank(gameId, 'p0', StoneType.ONE),
+    ])
+
+    expect(results.map(r => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect((await readPlayer(gameId, 'p0')).stones.ONE).toBe(4)
   })
 })
 

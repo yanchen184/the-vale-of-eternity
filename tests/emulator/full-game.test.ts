@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { BASE_CARDS } from '@/data/cards/base-cards'
 import { multiplayerGameService as service, type GameRoom } from '@/services/multiplayer-game'
 import { selectStonePayment } from '@/lib/stone-payment'
-import { freeSummonOptions, type FreeSummonChoice, type SummonZones } from '@/lib/free-summon'
+import { freeSummonEffect, freeSummonOptions, type FreeSummonChoice, type SummonZones } from '@/lib/free-summon'
 import { countStones, stoneLimit } from '@/lib/card-rules'
 import { discardExcessStones, fieldTemplates, finishHunting, readGame, readPlayer, startRoom } from './helpers'
 
@@ -35,18 +35,27 @@ async function countCards(gameId: string): Promise<number> {
 
 const templateOf = (instanceId: string) => BASE_CARDS.find(c => instanceId.startsWith(`${c.id}-`))
 
-/** 免費召喚一律選第一個可棄、可召喚的牌；被召喚的牌也有免費召喚時接著選。 */
-function firstFreeSummonChoice(summonedId: string, zones: SummonZones, maxField: number): FreeSummonChoice | undefined {
+/**
+ * 免費召喚選第一組整條連鎖都能完成的牌。
+ * 回傳 undefined 表示沒有免費召喚效果；null 表示效果無法完成，這張牌不能召喚。
+ */
+function firstFreeSummonChoice(summonedId: string, zones: SummonZones, maxField: number): FreeSummonChoice | undefined | null {
+  if (!freeSummonEffect(templateOf(summonedId))) return undefined
   const options = freeSummonOptions(summonedId, zones, maxField, templateOf)
-  if (!options) return undefined
-  const discardId = options.discard === 'HAND_CARD' ? options.discardCandidates[0] : undefined
-  const targetId = options.targets.find(id => id !== discardId)!
-  const discarded = discardId ?? summonedId
-  const next = {
-    hand: zones.hand.filter(id => id !== targetId && id !== discarded),
-    field: [...zones.field.filter(id => id !== discarded), targetId],
+  if (!options) return null
+  const discardIds = options.discard === 'HAND_CARD' ? options.discardCandidates : [undefined]
+  for (const discardId of discardIds) {
+    for (const targetId of options.targets.filter(id => id !== discardId)) {
+      const discarded = discardId ?? summonedId
+      const next = {
+        hand: zones.hand.filter(id => id !== targetId && id !== discarded),
+        field: [...zones.field.filter(id => id !== discarded), targetId],
+      }
+      const then = firstFreeSummonChoice(targetId, next, maxField)
+      if (then !== null) return { targetId, discardId, then }
+    }
   }
-  return { targetId, discardId, then: firstFreeSummonChoice(targetId, next, maxField) }
+  return null
 }
 
 async function playAction(gameId: string, playerId: string, round: number): Promise<number> {
@@ -59,12 +68,14 @@ async function playAction(gameId: string, playerId: string, round: number): Prom
   for (;;) {
     const player = await readPlayer(gameId, playerId)
     if ((player.field?.length ?? 0) >= round) break
-    const affordable = [...(player.hand ?? [])]
+    const hand = player.hand ?? []
+    const choiceFor = (id: string) =>
+      firstFreeSummonChoice(id, { hand: hand.filter(h => h !== id), field: [...(player.field ?? []), id] }, round)
+    const affordable = [...hand]
       .sort((a, b) => costOf(a) - costOf(b))
-      .find(id => selectStonePayment(player.stones, costOf(id)) !== null)
+      .find(id => selectStonePayment(player.stones, costOf(id)) !== null && choiceFor(id) !== null)
     if (!affordable) break
-    const zones = { hand: (player.hand ?? []).filter(id => id !== affordable), field: [...(player.field ?? []), affordable] }
-    await service.tameCard(gameId, playerId, affordable, firstFreeSummonChoice(affordable, zones, round))
+    await service.tameCard(gameId, playerId, affordable, choiceFor(affordable) ?? undefined)
     tamed++
     discarded += await discardExcessStones(gameId, playerId)
   }

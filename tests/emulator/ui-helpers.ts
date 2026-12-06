@@ -1,6 +1,8 @@
 /** 真實畫面測試共用的操作：資料庫為本機 emulator，非本機的連線一律擋下。 */
 import { writeFileSync } from 'node:fs'
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
+import { getCardById as getBaseCardById } from '@/data/cards/base-cards'
+import { freeSummonEffect, freeSummonOptions, type SummonZones } from '@/lib/free-summon'
 
 export interface Viewport {
   width: number
@@ -130,6 +132,30 @@ export async function artifactTurn(page: Page, room: LiveRoom, playerId: string)
   return artifactId
 }
 
+const templateOf = (room: LiveRoom) => (instanceId: string) => {
+  const card = room.cards[instanceId]
+  return card ? getBaseCardById(card.cardId) : undefined
+}
+
+/** 免費召喚視窗不管選哪個選項，整條連鎖都能完成；沒有免費召喚效果的牌一律可召喚。 */
+function everyFreeSummonPathCompletes(summonedId: string, zones: SummonZones, maxField: number, cardOf: ReturnType<typeof templateOf>): boolean {
+  if (!freeSummonEffect(cardOf(summonedId))) return true
+  const options = freeSummonOptions(summonedId, zones, maxField, cardOf)
+  if (!options) return false
+  const discardIds = options.discard === 'HAND_CARD' ? options.discardCandidates : [undefined]
+  return discardIds.every(discardId => {
+    const targets = options.targets.filter(id => id !== discardId)
+    return targets.length > 0 && targets.every(targetId => {
+      const discarded = discardId ?? summonedId
+      const next = {
+        hand: zones.hand.filter(id => id !== targetId && id !== discarded),
+        field: [...zones.field.filter(id => id !== discarded), targetId],
+      }
+      return everyFreeSummonPathCompletes(targetId, next, maxField, cardOf)
+    })
+  })
+}
+
 const coinValue = (stones: Record<string, number> = {}): number =>
   (stones.ONE ?? 0) + 3 * (stones.THREE ?? 0) + 6 * (stones.SIX ?? 0)
 
@@ -171,7 +197,12 @@ export async function actionTurn(page: Page, request: APIRequestContext, gameId:
   let summoned = 0
   const room = await fetchRoom(request, gameId)
   const me = room.players[playerId]
-  const affordable = (me.hand ?? []).find(id => room.cards[id].cost <= coinValue(me.stones))
+  const hand = me.hand ?? []
+  const field = me.field ?? []
+  const affordable = hand.find(id =>
+    room.cards[id].cost <= coinValue(me.stones) &&
+    everyFreeSummonPathCompletes(id, { hand: hand.filter(h => h !== id), field: [...field, id] }, room.currentRound, templateOf(room))
+  )
   if (affordable && (me.field?.length ?? 0) < room.currentRound) {
     await page.locator(`[data-testid="hand-card-${affordable}"]`).click()
     await page.getByRole('button', { name: /召喚/ }).click()

@@ -15,7 +15,7 @@ import { effectProcessor, EffectProcessor, type EffectContext } from './effect-p
 import { type PlayerColor, getColorByIndex } from '@/types/player-color'
 import type { ScoreHistoryEntry } from '@/types/game'
 import { selectStonePayment, applyStonePayment, refundStonePayment, type StoneCounts } from '@/lib/stone-payment'
-import { resolveFreeSummon, type FreeSummonCard, type FreeSummonChoice } from '@/lib/free-summon'
+import { resolveFreeSummon, type FreeSummonCard, type FreeSummonChoice, type SummonOutcome } from '@/lib/free-summon'
 import { countStones, effectiveSummonCost, excessStones, stoneLimit } from '@/lib/card-rules'
 import { rankFinalStandings, type FinalRankingInput, type FinalStanding } from '@/lib/final-ranking'
 import { drawCards, locationUpdatesForDraw, shouldEndGame } from './round-transition'
@@ -510,6 +510,143 @@ function advanceToNextRoundOrEnd(game: RoundTransitionGame): void {
   console.log(
     `[MultiplayerGame] Starting round ${game.currentRound} (starting player ${startingPlayerIndex}), market ${draw.drawn.length} cards${draw.reshuffled ? ', discard reshuffled into deck' : ''}`
   )
+}
+
+/** 場上牌對應的牌面資料（找不到的略過） */
+function fieldTemplatesOf(fieldIds: readonly string[], cards: Record<string, CardInstanceData>): CardTemplate[] {
+  return fieldIds
+    .map(id => {
+      const cardId = cards[id]?.cardId ?? ''
+      return getBaseCardById(cardId) ?? DLC_CARDS_BY_ID[cardId]
+    })
+    .filter((card): card is CardTemplate => !!card)
+}
+
+function assertStonesWithinLimit(stones: StonePool | undefined, fieldCards: readonly CardTemplate[]): void {
+  const limit = stoneLimit(fieldCards)
+  const excess = excessStones(stones, limit)
+  if (excess > 0) {
+    throw new Error(`石頭超過上限 ${limit} 顆，請先丟回 ${excess} 顆`)
+  }
+}
+
+/** 行動或結算階段、輪到 playerId 時，回傳該玩家；否則拋錯。 */
+function currentActingPlayer(game: ResolutionEntryGame, playerId: string): PlayerState {
+  if (game.status !== 'ACTION' && game.status !== 'RESOLUTION') {
+    throw new Error('Not in action or resolution phase')
+  }
+  if (game.playerIds[game.currentPlayerIndex] !== playerId) {
+    throw new Error('Not your turn')
+  }
+  const player = game.players?.[playerId]
+  if (!player) {
+    throw new Error('Player not found')
+  }
+  return player
+}
+
+/**
+ * 在 transaction 內召喚手牌 cardInstanceId：檢查輪次、場地格數、石頭上限，付費並結算免費召喚。
+ * 直接改寫 game，回傳結算結果。
+ */
+function applyTame(
+  game: ResolutionEntryGame,
+  playerId: string,
+  cardInstanceId: string,
+  freeSummon: FreeSummonChoice | undefined
+): SummonOutcome {
+  const player = currentActingPlayer(game, playerId)
+  const cards = game.cards ?? {}
+  const hand = Array.isArray(player.hand) ? player.hand : []
+  if (!hand.includes(cardInstanceId)) {
+    throw new Error('Card not in hand')
+  }
+
+  const field = Array.isArray(player.field) ? player.field : []
+  const zoneBonus = player.zoneBonus || 0
+  const maxFieldSize = game.currentRound + zoneBonus
+  if (field.length >= maxFieldSize) {
+    throw new Error(`場地已滿！最多只能有 ${maxFieldSize} 隻怪獸（回合 ${game.currentRound} + 區域 +${zoneBonus}）`)
+  }
+
+  const tamedCard = cards[cardInstanceId]
+  if (!tamedCard) {
+    throw new Error('Card not found')
+  }
+  const fieldCards = fieldTemplatesOf(field, cards)
+  assertStonesWithinLimit(player.stones, fieldCards)
+
+  const template = getBaseCardById(tamedCard.cardId)
+  const cardCost = effectiveSummonCost(
+    { element: tamedCard.element ?? template?.element },
+    tamedCard.cost ?? template?.cost ?? 0,
+    fieldCards
+  )
+  const currentStones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
+  const payment = selectStonePayment(currentStones, cardCost)
+  if (!payment) {
+    throw new Error(`石頭不足！召喚需要 ${cardCost} 點石頭`)
+  }
+
+  const outcome = resolveFreeSummon(
+    cardInstanceId,
+    { hand: hand.filter(id => id !== cardInstanceId), field: [...field, cardInstanceId] },
+    maxFieldSize,
+    id => freeSummonCardOf(cards[id]),
+    freeSummon
+  )
+
+  player.hand = [...outcome.hand]
+  player.field = [...outcome.field]
+  player.stones = applyStonePayment(currentStones, payment)
+  cards[cardInstanceId] = {
+    ...tamedCard,
+    location: CardLocation.FIELD,
+    summonPayment: { round: game.currentRound, stones: payment },
+  }
+  for (const id of outcome.freeSummoned) {
+    cards[id] = { ...cards[id], location: CardLocation.FIELD, summonPayment: { round: game.currentRound, stones: {} } }
+  }
+  for (const id of outcome.discarded) {
+    cards[id] = { ...cards[id], location: CardLocation.DISCARD, ownerId: null, summonPayment: null }
+  }
+  if (outcome.discarded.length > 0) {
+    game.discardIds = [...(Array.isArray(game.discardIds) ? game.discardIds : []), ...outcome.discarded]
+  }
+  game.updatedAt = Date.now()
+  return outcome
+}
+
+/**
+ * 在 transaction 內把場上的牌收回：一般回手牌，帶 PUT_ON_DECK_TOP 的牌（天狗）放到牌庫頂。
+ * 本回合召喚時付的石頭退回。
+ */
+function applyReturnToHand(game: ResolutionEntryGame, playerId: string, cardInstanceId: string): void {
+  const player = currentActingPlayer(game, playerId)
+  const field = Array.isArray(player.field) ? player.field : []
+  if (!field.includes(cardInstanceId)) {
+    throw new Error('Card not in field')
+  }
+  const card = game.cards?.[cardInstanceId]
+  if (!card) {
+    throw new Error('Card not found')
+  }
+
+  const refund = card.summonPayment?.round === game.currentRound ? card.summonPayment.stones : null
+  if (refund) {
+    player.stones = refundStonePayment({ ...EMPTY_STONE_POOL, ...(player.stones || {}) }, refund)
+  }
+  player.field = field.filter(id => id !== cardInstanceId)
+
+  const goesToDeckTop = getBaseCardById(card.cardId)?.effects?.some(e => e.type === EffectType.PUT_ON_DECK_TOP)
+  if (goesToDeckTop) {
+    game.cards![cardInstanceId] = { ...card, location: CardLocation.DECK, ownerId: null, summonPayment: null }
+    game.deckIds = [cardInstanceId, ...(Array.isArray(game.deckIds) ? game.deckIds : [])]
+  } else {
+    game.cards![cardInstanceId] = { ...card, location: CardLocation.HAND, summonPayment: null }
+    player.hand = [...(Array.isArray(player.hand) ? player.hand : []), cardInstanceId]
+  }
+  game.updatedAt = Date.now()
 }
 
 // ============================================
@@ -1312,115 +1449,22 @@ export class MultiplayerGameService {
     cardInstanceId: string,
     freeSummon?: FreeSummonChoice
   ): Promise<void> {
-    const gameRef = ref(database, `games/${gameId}`)
-    const snapshot = await get(gameRef)
+    let outcome: SummonOutcome | undefined
+    let round = 0
 
-    if (!snapshot.exists()) {
+    const result = await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
+      if (!game) return game
+      outcome = applyTame(game, playerId, cardInstanceId, freeSummon)
+      round = game.currentRound
+      return game
+    })
+    if (!result.committed || !outcome) {
       throw new Error('Game not found')
     }
 
-    const game: RoundTransitionGame = snapshot.val()
-
-    if (game.status !== 'ACTION' && game.status !== 'RESOLUTION') {
-      throw new Error('Not in action or resolution phase')
-    }
-
-    const currentPlayerIndex = game.currentPlayerIndex
-    const expectedPlayerId = game.playerIds[currentPlayerIndex]
-
-    if (playerId !== expectedPlayerId) {
-      throw new Error('Not your turn')
-    }
-
-    // Get player state
-    const playerSnapshot = await get(ref(database, `games/${gameId}/players/${playerId}`))
-    if (!playerSnapshot.exists()) {
-      throw new Error('Player not found')
-    }
-
-    const player: PlayerState = playerSnapshot.val()
-
-    // Ensure hand array exists
-    if (!player.hand || !Array.isArray(player.hand)) {
-      throw new Error('Player hand is not initialized')
-    }
-
-    const currentHand = Array.isArray(player.hand) ? player.hand : []
-    if (!currentHand.includes(cardInstanceId)) {
-      throw new Error('Card not in hand')
-    }
-
-    // ============================================
-    // Zone Bonus Field Limit Check
-    // ============================================
-    const currentField = Array.isArray(player.field) ? player.field : []
-    const zoneBonus = player.zoneBonus || 0
-    const maxFieldSize = game.currentRound + zoneBonus
-
-    if (currentField.length >= maxFieldSize) {
-      throw new Error(`場地已滿！最多只能有 ${maxFieldSize} 隻怪獸（回合 ${game.currentRound} + 區域 +${zoneBonus}）`)
-    }
-
-    // Get card data
-    const cardSnapshot = await get(ref(database, `games/${gameId}/cards/${cardInstanceId}`))
-    if (!cardSnapshot.exists()) {
-      throw new Error('Card not found')
-    }
-
-    const tamedCard: CardInstanceData = cardSnapshot.val()
-    const fieldCards = await this.loadFieldTemplates(gameId, currentField)
-    this.assertStonesWithinLimit(player.stones, fieldCards)
-
-    const template = getBaseCardById(tamedCard.cardId)
-    const baseCost = tamedCard.cost ?? template?.cost ?? 0
-    const cardCost = effectiveSummonCost(
-      { element: tamedCard.element ?? template?.element },
-      baseCost,
-      fieldCards
-    )
-    const currentStones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
-    const payment = selectStonePayment(currentStones, cardCost)
-    if (!payment) {
-      throw new Error(`石頭不足！召喚需要 ${cardCost} 點石頭`)
-    }
-
-    const outcome = resolveFreeSummon(
-      cardInstanceId,
-      { hand: currentHand.filter(id => id !== cardInstanceId), field: [...currentField, cardInstanceId] },
-      maxFieldSize,
-      id => freeSummonCardOf(game.cards?.[id]),
-      freeSummon,
-      game.isExpansionMode === true
-    )
-    const summonPayment: SummonPayment = { round: game.currentRound, stones: payment }
-    const freeSummonPayment: SummonPayment = { round: game.currentRound, stones: {} }
-    const currentDiscardIds = Array.isArray(game.discardIds) ? game.discardIds : []
-
-    await update(ref(database, `games/${gameId}`), {
-      [`players/${playerId}/hand`]: outcome.hand,
-      [`players/${playerId}/field`]: outcome.field,
-      [`players/${playerId}/stones`]: applyStonePayment(currentStones, payment),
-      [`cards/${cardInstanceId}/location`]: CardLocation.FIELD,
-      [`cards/${cardInstanceId}/summonPayment`]: summonPayment,
-      ...Object.fromEntries(
-        outcome.freeSummoned.flatMap(id => [
-          [`cards/${id}/location`, CardLocation.FIELD],
-          [`cards/${id}/summonPayment`, freeSummonPayment],
-        ])
-      ),
-      ...Object.fromEntries(
-        outcome.discarded.flatMap(id => [
-          [`cards/${id}/location`, CardLocation.DISCARD],
-          [`cards/${id}/summonPayment`, null],
-        ])
-      ),
-      ...(outcome.discarded.length > 0 ? { discardIds: [...currentDiscardIds, ...outcome.discarded] } : {}),
-    })
-
-    console.log(`[MultiplayerGame] Player ${playerId} tamed card ${cardInstanceId}, paid`, payment)
-
-    for (const summonedId of [cardInstanceId, ...outcome.freeSummoned]) {
-      await this.runOnTameEffects(gameId, playerId, summonedId, game.currentRound)
+    const summoned = [cardInstanceId, ...outcome.freeSummoned].filter(id => !outcome!.discarded.includes(id))
+    for (const summonedId of summoned) {
+      await this.runOnTameEffects(gameId, playerId, summonedId, round)
     }
   }
 
@@ -1508,119 +1552,13 @@ export class MultiplayerGameService {
     playerId: string,
     cardInstanceId: string
   ): Promise<void> {
-    const gameRef = ref(database, `games/${gameId}`)
-    const snapshot = await get(gameRef)
-
-    if (!snapshot.exists()) {
+    const result = await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
+      if (!game) return game
+      applyReturnToHand(game, playerId, cardInstanceId)
+      return game
+    })
+    if (!result.committed) {
       throw new Error('Game not found')
-    }
-
-    const game: GameRoom = snapshot.val()
-
-    if (game.status !== 'ACTION' && game.status !== 'RESOLUTION') {
-      throw new Error('Not in action or resolution phase')
-    }
-
-    const currentPlayerIndex = game.currentPlayerIndex
-    const expectedPlayerId = game.playerIds[currentPlayerIndex]
-
-    if (playerId !== expectedPlayerId) {
-      throw new Error('Not your turn')
-    }
-
-    // Get player state
-    const playerSnapshot = await get(ref(database, `games/${gameId}/players/${playerId}`))
-    if (!playerSnapshot.exists()) {
-      throw new Error('Player not found')
-    }
-
-    const player: PlayerState = playerSnapshot.val()
-
-    // Ensure field array exists
-    if (!player.field || !Array.isArray(player.field)) {
-      throw new Error('Player field is not initialized')
-    }
-
-    if (!player.field.includes(cardInstanceId)) {
-      throw new Error('Card not in field')
-    }
-
-    // Get card data to check if it has special return behavior
-    const cardSnapshot = await get(ref(database, `games/${gameId}/cards/${cardInstanceId}`))
-    if (!cardSnapshot.exists()) {
-      throw new Error('Card not found')
-    }
-
-    const card: CardInstanceData = cardSnapshot.val()
-
-    // Get card template to check for PUT_ON_DECK_TOP effect
-    const allCards = getAllBaseCards()
-    const cardTemplate = allCards.find(c => c.id === card.cardId)
-
-    console.log(`[MultiplayerGame] 🔍 Returning field card ${cardInstanceId}`)
-    console.log(`[MultiplayerGame] 🔍 Card.cardId:`, card.cardId)
-    console.log(`[MultiplayerGame] 🔍 Card.name:`, card.name, card.nameTw)
-    console.log(`[MultiplayerGame] 🔍 Card template found:`, cardTemplate?.id, cardTemplate?.name, cardTemplate?.nameTw)
-    console.log(`[MultiplayerGame] 🔍 Card template effects:`, cardTemplate?.effects)
-
-    const hasDeckTopEffect = cardTemplate?.effects?.some(
-      e => e.type === EffectType.PUT_ON_DECK_TOP
-    )
-
-    const refund = card.summonPayment?.round === game.currentRound ? card.summonPayment.stones : null
-    const stonesAfterRefund = refund
-      ? refundStonePayment({ ...EMPTY_STONE_POOL, ...(player.stones || {}) }, refund)
-      : null
-
-    console.log(`[MultiplayerGame] 🔍 Has PUT_ON_DECK_TOP effect:`, hasDeckTopEffect)
-    console.log(`[MultiplayerGame] 🔍 EffectType.PUT_ON_DECK_TOP value:`, EffectType.PUT_ON_DECK_TOP)
-
-    // Remove from field
-    const currentField = Array.isArray(player.field) ? player.field : []
-    const updatedField = currentField.filter(id => id !== cardInstanceId)
-
-    if (hasDeckTopEffect) {
-      // Special case: Card goes to top of deck (like Tengu 天狗)
-      console.log(`[MultiplayerGame] ⭐ TENGU SPECIAL: Card ${card.nameTw || card.name} returning to TOP of deck!`)
-
-      await update(ref(database, `games/${gameId}/players/${playerId}`), {
-        field: updatedField,
-        ...(stonesAfterRefund ? { stones: stonesAfterRefund } : {}),
-      })
-
-      await update(ref(database, `games/${gameId}/cards/${cardInstanceId}`), {
-        location: CardLocation.DECK,
-        ownerId: null,
-        summonPayment: null,
-      })
-
-      // Add to top of deck (unshift to beginning of array)
-      const currentDeckIds = Array.isArray(game.deckIds) ? game.deckIds : []
-      const newDeckIds = [cardInstanceId, ...currentDeckIds]
-      await update(ref(database, `games/${gameId}`), {
-        deckIds: newDeckIds,
-        updatedAt: Date.now(),
-      })
-
-      console.log(`[MultiplayerGame] ✅ ${card.nameTw || card.name} is now at top of deck (position 0 in deckIds array)`)
-      console.log(`[MultiplayerGame] Deck now has ${newDeckIds.length} cards, first card is: ${newDeckIds[0]}`)
-    } else {
-      // Normal case: Card returns to hand
-      const currentHand = Array.isArray(player.hand) ? player.hand : []
-      const updatedHand = [...currentHand, cardInstanceId]
-
-      await update(ref(database, `games/${gameId}/players/${playerId}`), {
-        hand: updatedHand,
-        field: updatedField,
-        ...(stonesAfterRefund ? { stones: stonesAfterRefund } : {}),
-      })
-
-      await update(ref(database, `games/${gameId}/cards/${cardInstanceId}`), {
-        location: CardLocation.HAND,
-        summonPayment: null,
-      })
-
-      console.log(`[MultiplayerGame] Player ${playerId} returned card ${cardInstanceId} to hand`)
     }
   }
 
@@ -3101,36 +3039,21 @@ export class MultiplayerGameService {
     playerId: string,
     coinType: StoneType
   ): Promise<void> {
-    const gameSnapshot = await get(ref(database, `games/${gameId}`))
-    if (!gameSnapshot.exists()) {
+    const result = await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
+      if (!game) return game
+      const player = currentActingPlayer(game, playerId)
+      const updatedStones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
+      updatedStones[coinType] += 1
+      const limit = stoneLimit(fieldTemplatesOf(Array.isArray(player.field) ? player.field : [], game.cards ?? {}))
+      if (countStones(updatedStones) > limit) {
+        throw new Error(`石頭最多 ${limit} 顆，不能再拿`)
+      }
+      player.stones = updatedStones
+      return game
+    })
+    if (!result.committed) {
       throw new Error('Game not found')
     }
-    const game: GameRoom = gameSnapshot.val()
-
-    if (game.status !== 'ACTION' && game.status !== 'RESOLUTION') {
-      throw new Error('Not in action or resolution phase')
-    }
-    if (game.playerIds[game.currentPlayerIndex] !== playerId) {
-      throw new Error('Not your turn')
-    }
-
-    const playerSnapshot = await get(ref(database, `games/${gameId}/players/${playerId}`))
-    if (!playerSnapshot.exists()) {
-      throw new Error('Player not found')
-    }
-    const player: PlayerState = playerSnapshot.val()
-
-    const updatedStones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
-    updatedStones[coinType] += 1
-    const fieldCards = await this.loadFieldTemplates(gameId, Array.isArray(player.field) ? player.field : [])
-    const limit = stoneLimit(fieldCards)
-    if (countStones(updatedStones) > limit) {
-      throw new Error(`石頭最多 ${limit} 顆，不能再拿`)
-    }
-
-    await update(ref(database, `games/${gameId}/players/${playerId}`), {
-      stones: updatedStones,
-    })
   }
 
   /**
@@ -3142,47 +3065,33 @@ export class MultiplayerGameService {
     playerId: string,
     coinType: StoneType
   ): Promise<void> {
-    const playerSnapshot = await get(ref(database, `games/${gameId}/players/${playerId}`))
-    if (!playerSnapshot.exists()) {
-      throw new Error('Player not found')
-    }
-
-    const player: PlayerState = playerSnapshot.val()
-    const stones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
-    if (stones[coinType] <= 0) {
-      throw new Error(`Player does not have ${coinType} coins`)
-    }
-
-    const fieldCards = await this.loadFieldTemplates(gameId, Array.isArray(player.field) ? player.field : [])
-    const limit = stoneLimit(fieldCards)
-    if (excessStones(stones, limit) === 0) {
-      throw new Error(`石頭未超過上限 ${limit} 顆，不能丟回銀行；召喚費用會自動扣除`)
-    }
-
-    await update(ref(database, `games/${gameId}/players/${playerId}`), {
-      stones: { ...stones, [coinType]: stones[coinType] - 1 },
+    const result = await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
+      if (!game) return game
+      const player = game.players?.[playerId]
+      if (!player) {
+        throw new Error('Player not found')
+      }
+      const stones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
+      if (stones[coinType] <= 0) {
+        throw new Error(`Player does not have ${coinType} coins`)
+      }
+      const limit = stoneLimit(fieldTemplatesOf(Array.isArray(player.field) ? player.field : [], game.cards ?? {}))
+      if (excessStones(stones, limit) === 0) {
+        throw new Error(`石頭未超過上限 ${limit} 顆，不能丟回銀行；召喚費用會自動扣除`)
+      }
+      player.stones = { ...stones, [coinType]: stones[coinType] - 1 }
+      return game
     })
+    if (!result.committed) {
+      throw new Error('Game not found')
+    }
   }
 
   /** 場上牌對應的牌面資料（找不到的略過） */
   private async loadFieldTemplates(gameId: string, fieldIds: readonly string[]): Promise<CardTemplate[]> {
     if (fieldIds.length === 0) return []
     const cardsSnapshot = await get(ref(database, `games/${gameId}/cards`))
-    const cards: Record<string, CardInstanceData> = cardsSnapshot.exists() ? cardsSnapshot.val() : {}
-    return fieldIds
-      .map(id => {
-        const cardId = cards[id]?.cardId ?? ''
-        return getBaseCardById(cardId) ?? DLC_CARDS_BY_ID[cardId]
-      })
-      .filter((card): card is CardTemplate => !!card)
-  }
-
-  private assertStonesWithinLimit(stones: StonePool | undefined, fieldCards: readonly CardTemplate[]): void {
-    const limit = stoneLimit(fieldCards)
-    const excess = excessStones(stones, limit)
-    if (excess > 0) {
-      throw new Error(`石頭超過上限 ${limit} 顆，請先丟回 ${excess} 顆`)
-    }
+    return fieldTemplatesOf(fieldIds, cardsSnapshot.exists() ? cardsSnapshot.val() : {})
   }
 
   private async assertPlayerWithinStoneLimit(gameId: string, playerOrId: PlayerState | string): Promise<void> {
@@ -3193,7 +3102,7 @@ export class MultiplayerGameService {
       player = snapshot.val() as PlayerState
     }
     const fieldCards = await this.loadFieldTemplates(gameId, Array.isArray(player.field) ? player.field : [])
-    this.assertStonesWithinLimit(player.stones, fieldCards)
+    assertStonesWithinLimit(player.stones, fieldCards)
   }
 
   /**

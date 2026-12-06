@@ -201,6 +201,30 @@
 - **WHEN** 每位玩家每回合賣一張、收一張，付得起就召喚
 - **THEN** 第 1 至 9 回合市場都是 8 張，第 10 回合結束後狀態為已結束
 
+### Requirement: 同時操作不重複扣款或複製牌
+
+召喚、收回手牌、拿石頭、丟石頭 SHALL 在同一筆 RTDB 交易內讀取、檢查並寫入，同一位玩家同時送出的操作不會重複付款、重複退款、讓牌消失或超過石頭上限。
+
+#### Scenario: 同一張牌同時召喚兩次（CONC-1）
+
+- **WHEN** 同時對同一張小惡魔 F002 送出兩次召喚
+- **THEN** 只有一次成功，費用與效果石頭各只算一次
+
+#### Scenario: 同時召喚兩張不同的牌（CONC-2）
+
+- **WHEN** 同時召喚兩張不同的手牌
+- **THEN** 兩張都在場上，費用各付一次，牌數不變
+
+#### Scenario: 同時收回同一張牌兩次（CONC-3）
+
+- **WHEN** 同時把同一張剛召喚的牌收回手牌兩次
+- **THEN** 只退一次石頭，手牌只有一張
+
+#### Scenario: 持有 3 顆時同時拿兩顆（CONC-4）
+
+- **WHEN** 持有 3 顆石頭時同時送出兩次拿石頭
+- **THEN** 只有一次成功，停在上限 4 顆
+
 ## Evidence and limits
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
@@ -237,6 +261,10 @@
 | 牌庫不足時洗回棄牌 | ROUND-4b | `tests/emulator/current-state.test.ts` | ROUND-4b 牌庫與棄牌堆都空時，直接進行動階段 | 已驗 |
 | 牌庫不足時洗回棄牌 | — | `src/services/__tests__/round-transition.test.ts` | drawCards、locationUpdatesForDraw | 已驗 |
 | 4 人完整對局 | FULL-1 | `tests/emulator/full-game.test.ts` | FULL-1 打滿 10 回合後結束，牌數守恆，召喚有扣石頭 | 已驗 |
+| 同時操作不重複扣款或複製牌 | CONC-1 | `tests/emulator/rule-fixes.test.ts` | CONC-1 同一張小惡魔 F002 同時召喚兩次：只成功一次，只付一次費用、只拿一次效果石頭 | 已驗 |
+| 同時操作不重複扣款或複製牌 | CONC-2 | `tests/emulator/rule-fixes.test.ts` | CONC-2 同時召喚兩張不同的手牌：兩張都在場上，費用各付一次，沒有牌消失 | 已驗 |
+| 同時操作不重複扣款或複製牌 | CONC-3 | `tests/emulator/rule-fixes.test.ts` | CONC-3 同時收回同一張剛召喚的牌兩次：只退一次石頭，手牌只有一張 | 已驗 |
+| 同時操作不重複扣款或複製牌 | CONC-4 | `tests/emulator/rule-fixes.test.ts` | CONC-4 持有 3 顆時同時拿兩顆：只成功一次，停在上限 4 顆 | 已驗 |
 
 - ROUND-3、ROUND-4、RES-5 直接把狀態設為結算來推進；FULL-1 從開局只透過服務方法打完一局，打法固定，不涵蓋各牌效果的選擇。
 - 降費套用 A002、A006 與擴充牌 DLC_F006（見 `card-effects` 規格）；免費召喚見 `card-effects` 規格。
@@ -246,3 +274,5 @@
 - 原版放逐要付回合數的石頭，目前免費。
 - 有牌被退回牌庫時，卡住的回合可能不同，未測。
 - `returnFieldCardToHand`、`discardFieldCard` 的回合限制只讀過程式，未測。
+- 結算處理（`processResolutionCard`、`recheckConditionalCards`）與 `passTurn` 的石頭上限檢查、捕捉牌清除仍在交易外，同時操作未測。
+- RTDB 沒有安全規則與登入驗證，`playerId` 由前端傳入，任何人都能以其他玩家身分寫入。

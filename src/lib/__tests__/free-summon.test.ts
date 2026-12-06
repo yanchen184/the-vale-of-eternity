@@ -13,20 +13,19 @@ describe('龍蛋 D001：棄掉自己，免費召喚 1 張龍卡', () => {
   })
 
   it('龍蛋進棄牌堆，龍卡上場；場地格數不變', () => {
-    const outcome = resolveFreeSummon('D001-0', zones, 1, cardOf, { targetId: 'D002-0' }, false)
+    const outcome = resolveFreeSummon('D001-0', zones, 1, cardOf, { targetId: 'D002-0' })
     expect(outcome).toEqual({ hand: ['F001-0'], field: ['D002-0'], discarded: ['D001-0'], freeSummoned: ['D002-0'] })
   })
 
   it('有龍卡時必須發動；不能選非龍卡', () => {
-    expect(() => resolveFreeSummon('D001-0', zones, 1, cardOf, undefined, false)).toThrow('必須選擇')
-    expect(() => resolveFreeSummon('D001-0', zones, 1, cardOf, { targetId: 'F001-0' }, false)).toThrow('不能免費召喚')
+    expect(() => resolveFreeSummon('D001-0', zones, 1, cardOf, undefined)).toThrow('必須選擇')
+    expect(() => resolveFreeSummon('D001-0', zones, 1, cardOf, { targetId: 'F001-0' })).toThrow('不能免費召喚')
   })
 
-  it('手牌沒有龍卡：基本版效果不發動，龍蛋留在場上；擴充版不能召喚', () => {
+  it('手牌沒有龍卡：不能召喚龍蛋', () => {
     const noDragon = { hand: ['F001-0'], field: ['D001-0'] }
     expect(freeSummonOptions('D001-0', noDragon, 1, cardOf)).toBeNull()
-    expect(resolveFreeSummon('D001-0', noDragon, 1, cardOf, undefined, false).field).toEqual(['D001-0'])
-    expect(() => resolveFreeSummon('D001-0', noDragon, 1, cardOf, undefined, true)).toThrow('不能召喚這張牌')
+    expect(() => resolveFreeSummon('D001-0', noDragon, 1, cardOf, undefined)).toThrow('不能召喚這張牌')
   })
 })
 
@@ -34,14 +33,14 @@ describe('幼年森靈 E001：棄 1 張手牌，免費召喚另 1 張', () => {
   const zones = { hand: ['D002-0', 'F001-0', 'A002-0'], field: ['E001-0'] }
 
   it('棄掉的牌進棄牌堆，另一張上場，幼年森靈留在場上', () => {
-    const outcome = resolveFreeSummon('E001-0', zones, 2, cardOf, { targetId: 'D002-0', discardId: 'F001-0' }, false)
+    const outcome = resolveFreeSummon('E001-0', zones, 2, cardOf, { targetId: 'D002-0', discardId: 'F001-0' })
     expect(outcome).toEqual({ hand: ['A002-0'], field: ['E001-0', 'D002-0'], discarded: ['F001-0'], freeSummoned: ['D002-0'] })
   })
 
   it('必須選要棄的牌，且不能和召喚的是同一張', () => {
-    expect(() => resolveFreeSummon('E001-0', zones, 2, cardOf, { targetId: 'D002-0' }, false)).toThrow('棄掉')
+    expect(() => resolveFreeSummon('E001-0', zones, 2, cardOf, { targetId: 'D002-0' })).toThrow('棄掉')
     expect(() =>
-      resolveFreeSummon('E001-0', zones, 2, cardOf, { targetId: 'D002-0', discardId: 'D002-0' }, false)
+      resolveFreeSummon('E001-0', zones, 2, cardOf, { targetId: 'D002-0', discardId: 'D002-0' })
     ).toThrow('同一張')
   })
 
@@ -57,8 +56,7 @@ describe('幼年森靈 E001：棄 1 張手牌，免費召喚另 1 張', () => {
       chain,
       2,
       cardOf,
-      { targetId: 'D001-0', discardId: 'F001-0', then: { targetId: 'D002-0' } },
-      false
+      { targetId: 'D001-0', discardId: 'F001-0', then: { targetId: 'D002-0' } }
     )
     expect(outcome).toEqual({
       hand: [],

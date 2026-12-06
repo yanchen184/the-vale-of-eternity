@@ -62,15 +62,14 @@ export function freeSummonOptions(
 
 /**
  * 依 choice 結算 summonedId 的免費召喚（可連鎖），回傳結算後的手牌與場上。
- * 條件成立時必須選擇；條件不成立時，strict 為 true 則拒絕召喚，否則效果不發動。
+ * 條件成立時必須選擇；條件不成立時拒絕召喚（fr:365，即時效果無法完整執行就不能召喚）。
  */
 export function resolveFreeSummon(
   summonedId: string,
   zones: SummonZones,
   maxField: number,
   cardOf: (instanceId: string) => FreeSummonCard | undefined,
-  choice: FreeSummonChoice | undefined,
-  strict: boolean
+  choice: FreeSummonChoice | undefined
 ): SummonOutcome {
   const outcome: SummonOutcome = { hand: [...zones.hand], field: [...zones.field], discarded: [], freeSummoned: [] }
   if (!freeSummonEffect(cardOf(summonedId))) {
@@ -81,8 +80,7 @@ export function resolveFreeSummon(
   const options = freeSummonOptions(summonedId, zones, maxField, cardOf)
   if (!options) {
     if (choice) throw new Error('免費召喚的條件不成立')
-    if (strict) throw new Error('免費召喚效果無法完成，不能召喚這張牌')
-    return outcome
+    throw new Error('免費召喚效果無法完成，不能召喚這張牌')
   }
   if (!choice) throw new Error('必須選擇要免費召喚的牌')
 
@@ -100,7 +98,7 @@ export function resolveFreeSummon(
     hand: zones.hand.filter(id => id !== targetId && id !== discarded),
     field: [...zones.field.filter(id => id !== discarded), targetId],
   }
-  const chained = resolveFreeSummon(targetId, next, maxField, cardOf, choice.then, strict)
+  const chained = resolveFreeSummon(targetId, next, maxField, cardOf, choice.then)
   return {
     hand: chained.hand,
     field: chained.field,
