@@ -1,8 +1,11 @@
 import { HttpsError, onCall } from 'firebase-functions/https'
 import { logger } from 'firebase-functions'
 import { get, ref } from 'firebase/database'
-import { GAME_ACTIONS, isGameAction } from '@/services/game-actions'
+import { getApps, initializeApp as initializeAdmin } from 'firebase-admin/app'
+import { getAuth as getAdminAuth } from 'firebase-admin/auth'
+import { GAME_ACTIONS, isGameAction, type GameActionSpec } from '@/services/game-actions'
 import { multiplayerGameService } from '@/services/multiplayer-game'
+import { createLobbyVerifier, lobbyLogin as exchangeLobbyTicket, LobbyLoginError, playerNameFor } from './lobby'
 import { database, ensureServerSignedIn } from './server-firebase'
 
 type ServiceMethod = (...args: unknown[]) => Promise<unknown>
@@ -34,7 +37,10 @@ export const gameAction = onCall({ region: 'asia-southeast1' }, async request =>
   if (!Array.isArray(args)) throw new HttpsError('invalid-argument', '參數必須是陣列')
   const params = args.map(nullToUndefined)
 
-  const spec = GAME_ACTIONS[method]
+  const spec: GameActionSpec = GAME_ACTIONS[method]
+  if (spec.name !== undefined) {
+    params[spec.name] = playerNameFor(request.auth?.token, params[spec.name])
+  }
   if (spec.player !== null && params[spec.player] !== uid) {
     throw new HttpsError('permission-denied', '只能以自己的身分行動')
   }
@@ -58,5 +64,21 @@ export const gameAction = onCall({ region: 'asia-southeast1' }, async request =>
     const message = error instanceof Error ? error.message : String(error)
     logger.info('gameAction rejected', { method, uid, message })
     throw new HttpsError('failed-precondition', message)
+  }
+})
+
+const lobbyVerifier = createLobbyVerifier()
+
+/** 用遊戲王大廳的票證換 Firebase 自訂 token（uid `lobby-<大廳帳號 id>`，claims `lobby`、`lobbyName`）。 */
+export const lobbyLogin = onCall({ region: 'asia-southeast1' }, async request => {
+  if (getApps().length === 0) initializeAdmin()
+  try {
+    return await exchangeLobbyTicket(request.data, { verifier: lobbyVerifier, auth: getAdminAuth() })
+  } catch (error) {
+    if (error instanceof LobbyLoginError) {
+      logger.info('lobbyLogin rejected', { message: error.message })
+      throw new HttpsError('unauthenticated', error.message)
+    }
+    throw error
   }
 })

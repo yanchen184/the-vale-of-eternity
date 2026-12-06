@@ -25,7 +25,9 @@ function createApp(name?: string): FirebaseApp {
   return name ? initializeApp(options, name) : initializeApp(options)
 }
 
-function connectDatabase(app: FirebaseApp, mockUserToken?: string | { sub: string }): Database {
+type MockToken = { sub: string; lobby?: boolean; lobbyName?: string }
+
+function connectDatabase(app: FirebaseApp, mockUserToken?: string | MockToken): Database {
   const db = getDatabase(app)
   connectDatabaseEmulator(db, dbHost, dbPort, mockUserToken ? { mockUserToken } : {})
   return db
@@ -63,6 +65,17 @@ export function actAs(uid: string): void {
   if (!db) {
     db = connectDatabase(createApp(`uid:${uid}`), { sub: uid })
     identities.set(uid, db)
+  }
+  database = db
+}
+
+/** 以大廳帳號的身分送出：token 帶 `lobby: true` 與大廳暱稱 `lobbyName`。 */
+export function actAsLobby(uid: string, lobbyName: string): void {
+  const key = `lobby:${uid}:${lobbyName}`
+  let db = identities.get(key)
+  if (!db) {
+    db = connectDatabase(createApp(key), { sub: uid, lobby: true, lobbyName })
+    identities.set(key, db)
   }
   database = db
 }

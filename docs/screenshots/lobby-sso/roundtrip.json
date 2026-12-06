@@ -1,0 +1,57 @@
+{
+  "run": "mxcbjnuc",
+  "lobby": "http://localhost:8799",
+  "checks": {
+    "reloadKeepsLobbyPlayer": true,
+    "memberReadStatus": 200,
+    "renameSelfStatus": 401,
+    "renameOtherStatus": 401,
+    "badTickets": {
+      "missing": {
+        "status": 401,
+        "message": "缺少大廳票證"
+      },
+      "garbage": {
+        "status": 401,
+        "message": "票證格式錯誤"
+      },
+      "tampered": {
+        "status": 401,
+        "message": "票證簽章無效"
+      },
+      "wrongAudience": {
+        "status": 401,
+        "message": "票證不是給這款遊戲的"
+      },
+      "unknownKey": {
+        "status": 401,
+        "message": "找不到對應的大廳公鑰"
+      }
+    },
+    "uiBadTicket": "票證簽章無效",
+    "logoutSession": {
+      "user": null
+    },
+    "otherPlayerStillSignedIn": true
+  },
+  "game": {
+    "gameId": "game_1796590428008_6hogwjluc",
+    "roomCode": "486987",
+    "playerIds": [
+      "lobby-d3958956-d567-4584-9f88-682871b32aaf",
+      "lobby-a9d9c33d-08eb-4fab-afb9-1c22443c9141"
+    ],
+    "names": [
+      "阿明",
+      "小美"
+    ]
+  },
+  "final": {
+    "steps": 70,
+    "rounds": 10,
+    "scores": {
+      "阿明": 27,
+      "小美": 42
+    }
+  }
+}

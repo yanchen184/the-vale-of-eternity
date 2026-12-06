@@ -2,17 +2,19 @@
  * 經伺服器（Cloud Function `gameAction`）執行的遊戲動作白名單。
  * player：playerId 參數的位置，伺服器要求它等於呼叫者的 uid；null 表示沒有 playerId 參數。
  * room：第一個參數是 gameId，伺服器要求呼叫者已是該房間的玩家。
+ * name：玩家名稱參數的位置；大廳帳號呼叫時，伺服器改用 token 內的大廳暱稱。
  */
 export interface GameActionSpec {
   player: number | null
   room: boolean
+  name?: number
 }
 
 const own = { player: 1, room: true } as const
 
 export const GAME_ACTIONS = {
-  createRoom: { player: 0, room: false },
-  joinRoom: { player: 1, room: false },
+  createRoom: { player: 0, room: false, name: 1 },
+  joinRoom: { player: 1, room: false, name: 2 },
   startGame: own,
   selectCardInHunting: own,
   toggleCardSelection: own,
@@ -21,8 +23,8 @@ export const GAME_ACTIONS = {
   returnCardToHand: own,
   sellCard: own,
   returnCardFromDiscard: own,
-  moveCurrentDrawnCardToHand: own,
-  sellCurrentDrawnCard: own,
+  moveCurrentDrawnCardToHand: { ...own, name: 3 },
+  sellCurrentDrawnCard: { ...own, name: 3 },
   takeCardFromMarketDiscard: own,
   returnFieldCardToHand: own,
   discardFieldCard: own,
@@ -44,7 +46,7 @@ export const GAME_ACTIONS = {
   executePiedPiperPipe: own,
   executePhilosopherStone: own,
   useArtifact: own,
-  addActionLog: own,
+  addActionLog: { ...own, name: 2 },
   setScoreModalVisible: own,
   triggerLightningEffect: { player: null, room: true },
   clearLightningEffect: { player: null, room: true },

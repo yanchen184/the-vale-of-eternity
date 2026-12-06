@@ -34,6 +34,9 @@
             },
             "index": {
               ".validate": "!data.exists() || newData.val() === data.val()"
+            },
+            "name": {
+              ".validate": "newData.isString() && (data.exists() ? newData.val() === data.val() : ($playerId !== auth.uid || auth.token.lobby !== true || newData.val() === auth.token.lobbyName))"
             }
           }
         },
