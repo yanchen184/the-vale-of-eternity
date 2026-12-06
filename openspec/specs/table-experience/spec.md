@@ -26,12 +26,12 @@
 
 ### Requirement: 缺口：首頁創建遊戲進不了房間
 
-首頁「創建遊戲」目前 SHALL 在建房後回到首頁。
+首頁「創建遊戲」使用舊版 `services/game` 的資料格式（`rooms/` 與陣列形式的玩家），資料庫規則 SHALL 拒絕寫入，玩家停在首頁。可用的建房入口是 `/multiplayer`。
 
 #### Scenario: 從首頁建房（UI-3）
 
 - **WHEN** 玩家輸入名字並創建
-- **THEN** 顯示房間已創建，但停在首頁
+- **THEN** 顯示「創建房間失敗」，停在首頁
 
 ### Requirement: 空場地結束回合
 
@@ -98,7 +98,7 @@
 |---|---|---|---|---|
 | 單人入口 | UI-1 | `tests/emulator/current-state.ui.ts` | UI-1 單人：從首頁進入，建立一人房間並進入選牌 | 已驗 |
 | 兩人第一回合 | UI-2 | `tests/emulator/current-state.ui.ts` | UI-2 兩人：建房、選牌、賣牌、召喚、結算，進入第 2 回合（視窗 2560×1440） | 已驗 |
-| 缺口：首頁創建遊戲進不了房間 | UI-3 | `tests/emulator/current-state.ui.ts` | UI-3 缺口：首頁「創建遊戲」建房後回到首頁，進不了房間 | 已驗 |
+| 缺口：首頁創建遊戲進不了房間 | UI-3 | `tests/emulator/current-state.ui.ts` | UI-3 缺口：首頁「創建遊戲」走舊版資料格式，被資料庫規則拒絕，停在首頁 | 已驗 |
 | 空場地結束回合 | UI-4 | `tests/emulator/current-state.ui.ts` | UI-4 場上沒牌時結束回合，正常進結算再進第 2 回合 | 已驗 |
 | 操作按鈕不被遮擋 | UI-5 | `tests/emulator/current-state.ui.ts` | UI-5 1440×900 與 1920×1080 的標準、縮小模式都點得到「完成結算」 | 已驗 |
 | 操作按鈕不被遮擋 | UI-6 | `tests/emulator/current-state.ui.ts` | UI-6 手機 390×844：建房、選牌、賣牌、召喚、結算都點得到，畫面不需橫向捲動 | 已驗 |

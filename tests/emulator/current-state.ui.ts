@@ -148,13 +148,13 @@ test('UI-7 兩人只靠畫面打完 10 回合，結束畫面的名次與分數�
   await Promise.all(pages.map(page => page.context().close()))
 })
 
-test('UI-3 缺口：首頁「創建遊戲」建房後回到首頁，進不了房間', async ({ browser }) => {
+test('UI-3 缺口：首頁「創建遊戲」走舊版資料格式，被資料庫規則拒絕，停在首頁', async ({ browser }) => {
   const page = await openPlayer(browser)
   await page.goto('')
   await page.getByTestId('create-game-btn').click()
   await page.getByTestId('player-name-input').fill('甲')
   await page.getByRole('button', { name: '創建', exact: true }).click()
-  await expect(page.getByText(/房間已創建/)).toBeVisible()
+  await expect(page.getByText('創建房間失敗')).toBeVisible()
   await expect(page).toHaveURL(/the-vale-of-eternity\/?$/)
   await expect(page.getByTestId('create-game-btn')).toBeVisible()
   await shot(page, 'home-create')

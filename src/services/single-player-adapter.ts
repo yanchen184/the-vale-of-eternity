@@ -8,6 +8,7 @@ console.log('[services/single-player-adapter.ts] v1.0.0 loaded')
 import { ref, update, get } from 'firebase/database'
 import { database } from '@/lib/firebase'
 import { multiplayerGameService } from './multiplayer-game'
+import { ensureSignedIn } from './identity'
 
 /**
  * Create a single player game using Firebase
@@ -19,8 +20,7 @@ export async function createSinglePlayerGame(
 ): Promise<{ gameId: string; playerId: string; roomCode: string }> {
   console.log('[SinglePlayerAdapter] Creating single player game:', { playerName, expansionMode })
 
-  // Generate a unique player ID
-  const playerId = `player_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+  const playerId = await ensureSignedIn()
 
   // Create a multiplayer room with correct parameter order
   // createRoom(hostId, hostName, maxPlayers, isExpansionMode)

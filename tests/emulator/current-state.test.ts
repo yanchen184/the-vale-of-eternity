@@ -3,9 +3,9 @@
  * 標「缺口」的測試斷言目前的錯誤行為；修好後要連同規格一起改。
  */
 import type { GameRoom } from '@/services/multiplayer-game'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { onValue, ref } from 'firebase/database'
-import { database } from '@/lib/firebase'
+import { adminDatabase } from './firebase'
 import { BASE_CARDS } from '@/data/cards/base-cards'
 import { multiplayerGameService as service } from '@/services/multiplayer-game'
 import { StoneType } from '@/types/cards'
@@ -252,14 +252,14 @@ describe('結算與回合', () => {
     const card = await instanceOf(gameId, 'F006')
     await arrange(gameId, { 'players/p0/field': [card], [`cards/${card}/hasActivatedEffect`]: true })
     const seen: unknown[] = []
-    const unsubscribe = onValue(ref(database, `games/${gameId}`), snapshot => {
+    const unsubscribe = onValue(ref(adminDatabase, `games/${gameId}`), snapshot => {
       const game = snapshot.val() as (GameRoom & { cards?: Record<string, { hasActivatedEffect?: boolean }> }) | null
       if (game?.status === 'RESOLUTION') seen.push([game.resolutionState?.pendingCards?.p0, game.cards?.[card]?.hasActivatedEffect])
     })
     await service.passTurn(gameId, 'p0')
     await service.passTurn(gameId, 'p1')
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0))
     unsubscribe()
-    expect(seen.length).toBeGreaterThan(0)
     expect(new Set(seen.map(s => JSON.stringify(s)))).toEqual(new Set([JSON.stringify([[card], false])]))
     await expect(service.finishResolution(gameId, 'p0')).rejects.toThrow('待處理')
   })

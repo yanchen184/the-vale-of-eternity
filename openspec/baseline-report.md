@@ -4,7 +4,7 @@
 
 **現況：兩人可以從畫面打進第 2 回合，但遊戲不會結束，4 人局第 9 回合會卡在選牌，而且目前沒有線上版本。**
 
-**修正後（分支 `yanchen184/chore-openspec-current-state`）：召喚收費與降費、石頭上限 4 顆、撤銷召喚退款、第 10 回合或 60 分結束、牌庫不足洗回棄牌、最終分數採計分軌與同分判定，常見桌機與手機尺寸的操作按鈕不再被遮住；免費召喚（龍蛋、幼年森靈）、貝爾芬格固定費用、單人房石頭上限，以及兩條結束結算路徑一致；召喚、收回、拿丟石頭改為單筆交易，同時操作不重複扣款或複製牌（CONC-1..4）。4 人局透過服務方法打完 10 回合（FULL-1），2 人局只靠畫面打完 10 回合（UI-7），3、4 人畫面、重新整理還原與擴充版完整一局也從畫面驗過（TABLE-3、TABLE-4、RECONNECT-1、EXP-1），都在本機 emulator。尚未合併、未部署。**
+**修正後（分支 `yanchen184/chore-openspec-current-state`）：召喚收費與降費、石頭上限 4 顆、撤銷召喚退款、第 10 回合或 60 分結束、牌庫不足洗回棄牌、最終分數採計分軌與同分判定，常見桌機與手機尺寸的操作按鈕不再被遮住；免費召喚（龍蛋、幼年森靈）、貝爾芬格固定費用、單人房石頭上限，以及兩條結束結算路徑一致；召喚、收回、拿丟石頭、處理結算牌、結束回合與結束結算改為單筆交易，同時或重複送出只生效一次（CONC-1..7），結算階段不能召喚（ACT-7）；多人模式改用匿名登入 uid 當 playerId，加上 `database.rules.json`，冒充別的玩家、非成員讀寫、非輪到時改共用狀態都會被拒絕（AUTH-1..10）。4 人局透過服務方法打完 10 回合（FULL-1），2 人局只靠畫面打完 10 回合（UI-7），3、4 人畫面、重新整理還原與擴充版完整一局也從畫面驗過（TABLE-3、TABLE-4、RECONNECT-1、EXP-1），都在本機 emulator。尚未合併、未部署。**
 
 ## 來源與部署版本
 
@@ -15,7 +15,7 @@
 | 最後一次成功部署 | `541b1a5`，2026-01-08 |
 | 最近一次部署 | `5cb4b96`，2026-09-12，建置成功、部署失敗 |
 | 其他線上網址 | **未確認**；查過的 yanchen.app 子網域、`web.app`、`pages.dev` 都沒找到本遊戲 |
-| 正式 Realtime Database 的規則與資料 | **未確認**；repo 沒有規則檔，也沒有連線測試 |
+| 正式 Realtime Database 的規則與資料 | **未確認**；本分支新增 `database.rules.json`，只在本機 emulator 驗過，未部署 |
 | 專案版本號 | 不一致：`package.json` 2.0.0、`APP_VERSION` 1.1.2、`/play` 頁 v3.0.0、多人服務 v4.27.0 |
 
 ## 原版規則來源
@@ -45,25 +45,26 @@
 | 項目 | 結果 |
 |---|---|
 | OpenSpec 2.3.0 嚴格驗證 | ✅ 7 份通過 |
-| 多人服務測試（本機 emulator） | ✅ 70/70，含 4 人完整對局 FULL-1、COST、FREE、UNDO、LIMIT、RES、CONC（同時操作） |
-| 畫面流程測試（本機 emulator） | ✅ 11/11：`current-state.ui.ts` 7、`table.ui.ts` 4 |
+| 多人服務測試（本機 emulator，套用資料庫規則） | ✅ 84/84，含 4 人完整對局 FULL-1、COST、FREE、UNDO、LIMIT、RES、CONC（同時操作）、AUTH（身分與授權） |
+| 畫面流程測試（本機 emulator，匿名登入 + 資料庫規則） | ✅ 11/11：`current-state.ui.ts` 7、`table.ui.ts` 4 |
 | 單元測試（`npx vitest run`） | ✅ 398/398 |
 | 型別檢查、建置 | ✅ 通過 |
-| `npm run lint` | ⚠️ 164 個既有問題（原 179），本分支沒有新增 |
+| `npm run lint` | ⚠️ 161 個既有問題（原 179），本分支沒有新增 |
+| PR CI（`.github/workflows/ci.yml`） | 單元測試、建置、OpenSpec、emulator 服務與畫面測試；lint 因既有問題未納入 |
 | 既有 E2E | 未執行，會寫入正式資料庫 |
 
 標「缺口」的測試斷言目前的錯誤行為，所以通過代表缺口仍在。
 
 單元測試原有 3 個失敗都在 `useGameStore`：單人引擎 `initGame` 的 `forceTestCardsInMarket` 預設為 true，開局手牌會放入小惡魔 F002，測試期望空手牌。實際的單人入口走多人服務（`isSinglePlayer: true`，LIMIT-5），這個引擎只有沒有連結的 `/gameboard` 在用；預設改為 false，測試設定仍可明確傳入 true。
 
-lint 失敗的根因：部署 workflow 沒有跑 lint，錯誤一直累積；另外 `coverage/` 產物也被掃到。已把 `coverage` 加入忽略。逐檔和 `master` 比對：本分支改過的檔案問題數都沒有增加，新增的檔案為 0；剩下 164 個是 `master` 就有的問題（最多的是 `src/pages/MultiplayerGame.tsx` 57 個）。
+lint 失敗的根因：部署 workflow 沒有跑 lint，錯誤一直累積；另外 `coverage/` 產物也被掃到。已把 `coverage` 加入忽略。逐檔和 `master` 比對：本分支改過的檔案問題數都沒有增加，新增的檔案為 0；剩下 161 個是 `master` 就有的問題（最多的是 `src/pages/MultiplayerGame.tsx` 57 個）。
 
 重跑指令（在 repo 根目錄，會自動啟動並關閉本機資料庫）：
 
 ```bash
-firebase emulators:exec --only database --project demo-voe "npx vitest run --silent --config tests/emulator/vitest.config.ts"
-firebase emulators:exec --only database --project demo-voe "npx playwright test --config tests/emulator/playwright.config.ts current-state.ui.ts"
-firebase emulators:exec --only database --project demo-voe "npx playwright test --config tests/emulator/playwright.config.ts table.ui.ts"
+firebase emulators:exec --only database,auth --project demo-voe "npx vitest run --silent --config tests/emulator/vitest.config.ts"
+firebase emulators:exec --only database,auth --project demo-voe "npx playwright test --config tests/emulator/playwright.config.ts current-state.ui.ts"
+firebase emulators:exec --only database,auth --project demo-voe "npx playwright test --config tests/emulator/playwright.config.ts table.ui.ts"
 npx -y @fission-ai/openspec@2.3.0 validate --specs --strict --no-interactive
 ```
 
@@ -80,9 +81,11 @@ npx -y @fission-ai/openspec@2.3.0 validate --specs --strict --no-interactive
 | Realtime Database 不保存空陣列，讀回後要補預設值 | 本專案 RES-2、SCORE-2、UI-4 |
 | 同一個動作只留一條規則路徑 | 本專案 `finishResolution` 與 `passTurn` 原本結果不同，合併後由 RES-4、RES-5、RES-6 驗證 |
 | 先檢查再寫入，失敗時才不會留下改到一半的資料 | 本專案 ACT-5、ACT-6 |
+| 測試要確認規則真的有套用，不只是連得上 | 本專案 emulator 原本用 `ns=demo-voe`，規則只套用在 `demo-voe-default-rtdb`，測試全過但沒檢查規則；改 namespace 後由 AUTH-1 擋住 |
+| 加上授權規則後，一次操作中途換人的多筆寫入會卡住 | 本專案選牌結束時先切到行動階段、再寫其他玩家的牌被拒絕（ROUND-4），改成同一筆寫入 |
 | 回合制遊戲要測到最後一回合，並算牌夠不夠 | 本專案 ROUND-2、ROUND-4 |
 
-後四條目前只有本專案的證據。
+後六條目前只有本專案的證據。
 
 ## 未驗
 
@@ -90,14 +93,15 @@ npx -y @fission-ai/openspec@2.3.0 validate --specs --strict --no-interactive
 - 網路中斷的重連（RECONNECT-1 只測重新整理）；UI-7、EXP-1 打法固定，不涵蓋各牌效果的選擇。
 - 各神器效果；擴充模式仍是 70 張基本牌（ROOM-6）。
 - 舊的單人引擎（`src/lib/single-player-engine.ts`，只有 `/gameboard` 在用）沒有套用本分支的費用、上限與免費召喚規則。
-- 164 個既有 lint 問題。
-- 正式 RTDB 沒有安全規則與登入驗證，`playerId` 由前端傳入，任何人可冒充其他玩家寫入；修正需加 Firebase Auth 與部署規則。
-- 結算處理與 `passTurn` 的部分檢查仍在交易外，同時操作未測。
+- 161 個既有 lint 問題。
+- 規則只檢查身分與輪次，不檢查遊戲邏輯：成員隨時可改自己的分數與石頭，輪到的玩家可直接寫共用狀態。完全防止需把遊戲邏輯移到 Cloud Functions（需 Blaze 付費方案），本分支沒有做。
+- 首頁「創建遊戲」用舊版資料格式，規則會拒絕（UI-3）；可用入口是 `/multiplayer`。
 - 龍蛋 D001 印刷費用（資料為 0，Wiki 寫龍卡降為 3）未對照實體牌。
 - `npm ci` 回報 37 個套件弱點（7 個 critical），沒有逐一確認是否影響正式網站。
 
 ## 待決
 
 - 是否重新啟用 GitHub Pages。合併到 `master` 會觸發部署 workflow。
+- 上線前須依序：在 Firebase 主控台啟用匿名登入 → 用 Firebase CLI 部署 `database.rules.json`（本分支未執行）→ 再部署前端。先部署前端而規則未上，冒充問題仍在；先上規則而沒啟用匿名登入，多人模式無法登入。部署前建立的房間沒有 `roomCodes` 索引，無法以房號加入。
 - 遊戲要完全照原版規則，還是保留玩家手動調整石頭、分數與效果的做法。目前費用、上限與結束為自動；手動丟石頭只在超過上限時開放，避免和自動扣款重複。
 - 以下規則無法從規則書與程式確定，暫依目前實作：放逐目前免費（原版要付回合數的石頭）；付款組合由系統選，玩家不能指定；拿石頭與退款不扣銀行庫存；撤銷召喚不回復召喚效果；場上牌數相同時並列。

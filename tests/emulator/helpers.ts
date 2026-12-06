@@ -1,11 +1,11 @@
 import { get, onValue, ref, update } from 'firebase/database'
-import { database } from '@/lib/firebase'
+import { actAs, adminDatabase, database } from './firebase'
 import { multiplayerGameService as service, type GameRoom } from '@/services/multiplayer-game'
 import { getBaseCardById } from '@/data/cards'
 import { excessStones, stoneLimit } from '@/lib/card-rules'
 import { StoneType, type CardTemplate } from '@/types/cards'
 
-const gameRef = (gameId: string) => ref(database, `games/${gameId}`)
+const gameRef = (gameId: string) => ref(adminDatabase, `games/${gameId}`)
 
 export const readGame = async (gameId: string): Promise<GameRoom> =>
   (await get(gameRef(gameId))).val() as GameRoom
@@ -14,14 +14,17 @@ export const readGame = async (gameId: string): Promise<GameRoom> =>
 export const arrange = (gameId: string, values: Record<string, unknown>): Promise<void> =>
   update(gameRef(gameId), values)
 
-/** 建立並開始一局；玩家依座位為 p0、p1…，並比照遊戲頁面持續訂閱房間。 */
+/** 建立並開始一局；玩家依座位為 p0、p1…，每位玩家都比照遊戲頁面持續訂閱房間。 */
 export async function startRoom(playerCount: number, expansion = false): Promise<string> {
   const { gameId, roomCode } = await service.createRoom('p0', 'P0', Math.max(playerCount, 2), expansion)
   for (let seat = 1; seat < playerCount; seat++) {
     await service.joinRoom(roomCode, `p${seat}`, `P${seat}`)
   }
   if (playerCount === 1) await arrange(gameId, { isSinglePlayer: true })
-  onValue(gameRef(gameId), () => undefined)
+  for (let seat = 0; seat < playerCount; seat++) {
+    actAs(`p${seat}`)
+    onValue(ref(database, `games/${gameId}`), () => undefined)
+  }
   await service.startGame(gameId, 'p0')
   return gameId
 }
@@ -64,7 +67,7 @@ export interface PlayerSnapshot {
 }
 
 export const readPlayer = async (gameId: string, playerId: string): Promise<PlayerSnapshot> =>
-  (await get(ref(database, `games/${gameId}/players/${playerId}`))).val() as PlayerSnapshot
+  (await get(ref(adminDatabase, `games/${gameId}/players/${playerId}`))).val() as PlayerSnapshot
 
 const DISCARD_ORDER: StoneType[] = [
   StoneType.ONE,

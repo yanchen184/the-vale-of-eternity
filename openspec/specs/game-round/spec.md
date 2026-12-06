@@ -100,14 +100,23 @@
 - **WHEN** 收回前幾回合召喚的牌
 - **THEN** 牌回到手牌，石頭不變
 
-### Requirement: 缺口：被拒絕的結束仍清掉捕捉的牌
+### Requirement: 被拒絕的結束不改任何資料
 
-非自己回合按結束時，系統目前 SHALL 拒絕換人，但已清除該玩家捕捉的牌。
+非自己回合按結束時，系統 SHALL 拒絕換人，且不改動該玩家捕捉的牌與手牌。
 
 #### Scenario: 提早結束（ACT-5）
 
 - **WHEN** 非目前輪次的玩家按結束
-- **THEN** 操作被拒絕，捕捉的牌不在手牌也不在捕捉區
+- **THEN** 操作被拒絕，捕捉的牌與手牌不變
+
+### Requirement: 結算階段不能召喚
+
+召喚 SHALL 只在行動階段進行。
+
+#### Scenario: 結算時召喚（ACT-7）
+
+- **WHEN** 結算階段輪到的玩家召喚手牌
+- **THEN** 操作被拒絕，訊息為「只有行動階段可以召喚」
 
 ### Requirement: 缺口：翻面先改分再失敗
 
@@ -225,6 +234,25 @@
 - **WHEN** 持有 3 顆石頭時同時送出兩次拿石頭
 - **THEN** 只有一次成功，停在上限 4 顆
 
+### Requirement: 結算與回合結束只生效一次
+
+處理結算牌、結束回合、結束結算 SHALL 在同一筆 RTDB 交易內檢查輪次與待處理牌並寫入，重複送出時只有一次生效。
+
+#### Scenario: 同一張結算牌同時處理兩次（CONC-5）
+
+- **WHEN** 同時對同一張結算牌送出兩次處理
+- **THEN** 只有一次成功，分數與石頭只變一次，已處理清單只有這張牌
+
+#### Scenario: 同時按兩次回合結束（CONC-6）
+
+- **WHEN** 行動階段輪到的玩家同時送出兩次結束回合
+- **THEN** 只有一次成功，輪到下一位，已結束名單只有這位玩家
+
+#### Scenario: 結算時同時按兩次結束結算（CONC-7）
+
+- **WHEN** 處理完結算牌後同時送出兩次結束結算
+- **THEN** 只有一次成功，仍在結算階段並輪到下一位
+
 ## Evidence and limits
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
@@ -247,7 +275,8 @@
 | 石頭上限 | — | `src/lib/__tests__/card-rules.test.ts` | countStones、stoneLimit、excessStones | 已驗 |
 | 撤銷召喚 | UNDO-1 | `tests/emulator/rule-fixes.test.ts` | UNDO-1 同回合把剛召喚的牌收回手牌，退還付出的石頭 | 已驗 |
 | 撤銷召喚 | UNDO-2 | `tests/emulator/rule-fixes.test.ts` | UNDO-2 前幾回合召喚的牌收回手牌，不退石頭 | 已驗 |
-| 缺口：被拒絕的結束仍清掉捕捉的牌 | ACT-5 | `tests/emulator/current-state.test.ts` | ACT-5 缺口：非自己回合按結束會被拒絕，但捕捉的牌已經不見 | 已驗 |
+| 被拒絕的結束不改任何資料 | ACT-5 | `tests/emulator/current-state.test.ts` | ACT-5 非自己回合按結束會被拒絕，捕捉的牌不變 | 已驗 |
+| 結算階段不能召喚 | ACT-7 | `tests/emulator/security.test.ts` | ACT-7 結算階段不能召喚 | 已驗 |
 | 缺口：翻面先改分再失敗 | ACT-6 | `tests/emulator/current-state.test.ts` | ACT-6 缺口：翻面改了分數後才丟出寫入錯誤 | 已驗 |
 | 結算待處理牌 | RES-1 | `tests/emulator/current-state.test.ts` | RES-1 場上都有牌時，列出已實作的結算牌；未處理完不能結束 | 已驗 |
 | 空場地與空手牌 | RES-2 | `tests/emulator/current-state.test.ts` | RES-2 有玩家場上沒牌時，其他人的結算效果照常列出 | 已驗 |
@@ -265,6 +294,9 @@
 | 同時操作不重複扣款或複製牌 | CONC-2 | `tests/emulator/rule-fixes.test.ts` | CONC-2 同時召喚兩張不同的手牌：兩張都在場上，費用各付一次，沒有牌消失 | 已驗 |
 | 同時操作不重複扣款或複製牌 | CONC-3 | `tests/emulator/rule-fixes.test.ts` | CONC-3 同時收回同一張剛召喚的牌兩次：只退一次石頭，手牌只有一張 | 已驗 |
 | 同時操作不重複扣款或複製牌 | CONC-4 | `tests/emulator/rule-fixes.test.ts` | CONC-4 持有 3 顆時同時拿兩顆：只成功一次，停在上限 4 顆 | 已驗 |
+| 結算與回合結束只生效一次 | CONC-5 | `tests/emulator/security.test.ts` | CONC-5 同一張結算牌同時處理兩次：效果只套用一次 | 已驗 |
+| 結算與回合結束只生效一次 | CONC-6 | `tests/emulator/security.test.ts` | CONC-6 同時按兩次回合結束：只結束一次，輪到下一位 | 已驗 |
+| 結算與回合結束只生效一次 | CONC-7 | `tests/emulator/security.test.ts` | CONC-7 結算時同時按兩次結束結算：只結束一次 | 已驗 |
 
 - ROUND-3、ROUND-4、RES-5 直接把狀態設為結算來推進；FULL-1 從開局只透過服務方法打完一局，打法固定，不涵蓋各牌效果的選擇。
 - 降費套用 A002、A006 與擴充牌 DLC_F006（見 `card-effects` 規格）；免費召喚見 `card-effects` 規格。

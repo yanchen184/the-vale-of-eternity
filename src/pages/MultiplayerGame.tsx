@@ -9,6 +9,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useParams, useLocation, useNavigate } from 'react-router-dom'
 import { ref, onValue, off, get, update } from 'firebase/database'
 import { database } from '@/lib/firebase'
+import { ensureSignedIn } from '@/services/identity'
 import {
   multiplayerGameService,
   type GameRoom,
@@ -296,17 +297,30 @@ export function MultiplayerGame() {
     ? players.find(p => p.playerId === devModePlayerId)?.name || originalPlayerName
     : originalPlayerName
 
+  // 規則只讓房間成員讀取，登入完成後才訂閱
+  const [signedInUid, setSignedInUid] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    ensureSignedIn()
+      .then(uid => { if (active) setSignedInUid(uid) })
+      .catch(err => { if (active) setError(err instanceof Error ? err.message : '登入失敗') })
+    return () => { active = false }
+  }, [])
+
   // Validate required state
   useEffect(() => {
     if (!gameId || !playerId || !playerName || !roomCode) {
       console.error('[MultiplayerGame] Missing required state, redirecting...')
       navigate('/multiplayer')
+    } else if (signedInUid && signedInUid !== originalPlayerId) {
+      console.error('[MultiplayerGame] Signed-in player does not match this seat, redirecting...')
+      navigate('/multiplayer')
     }
-  }, [gameId, playerId, playerName, roomCode, navigate])
+  }, [gameId, playerId, playerName, roomCode, signedInUid, originalPlayerId, navigate])
 
   // Subscribe to game updates
   useEffect(() => {
-    if (!gameId) return
+    if (!gameId || !signedInUid) return
 
     console.log('[MultiplayerGame] Setting up Firebase listeners for game:', gameId)
     setIsLoading(true)
@@ -363,7 +377,10 @@ export function MultiplayerGame() {
       }
     }
 
-    onValue(gameRef, handleGameUpdate)
+    onValue(gameRef, handleGameUpdate, (err) => {
+      setError(err.message)
+      setIsLoading(false)
+    })
     onValue(playersRef, handlePlayersUpdate)
     onValue(cardsRef, handleCardsUpdate)
 
@@ -375,7 +392,7 @@ export function MultiplayerGame() {
         unsubscribeRef.current()
       }
     }
-  }, [gameId, playerId, navigate, showGameOverModal])
+  }, [gameId, signedInUid, playerId, navigate, showGameOverModal])
 
   // Sync showScoreModal from Firebase (controlled by current turn player)
   useEffect(() => {

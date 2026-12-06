@@ -42,8 +42,9 @@ export async function openPlayer(browser: Browser, viewport?: Viewport): Promise
 export const shot = (page: Page, name: string): Promise<Buffer> =>
   page.screenshot({ path: test.info().outputPath(`${name}.png`) })
 
+/** 測試讀取與佈置用；emulator 的 `access_token=owner` 不受資料庫規則限制。 */
 export const roomUrl = (gameId: string): string =>
-  `http://${process.env.FIREBASE_DATABASE_EMULATOR_HOST}/games/${gameId}.json?ns=demo-voe`
+  `http://${process.env.FIREBASE_DATABASE_EMULATOR_HOST}/games/${gameId}.json?ns=demo-voe-default-rtdb&access_token=owner`
 
 export const fetchRoom = async (request: APIRequestContext, gameId: string): Promise<LiveRoom> =>
   (await (await request.get(roomUrl(gameId))).json()) as LiveRoom

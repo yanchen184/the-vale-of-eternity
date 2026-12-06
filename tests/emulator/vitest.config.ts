@@ -14,7 +14,11 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/emulator/**/*.test.ts'],
-    env: { VITE_RTDB_EMULATOR_HOST: process.env.FIREBASE_DATABASE_EMULATOR_HOST ?? '' },
+    setupFiles: ['tests/emulator/act-as-player.ts'],
+    env: {
+      VITE_RTDB_EMULATOR_HOST: process.env.FIREBASE_DATABASE_EMULATOR_HOST ?? '',
+      VITE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '',
+    },
     silent: true,
     testTimeout: 30000,
   },

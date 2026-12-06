@@ -1,0 +1,58 @@
+{
+  "rules": {
+    "roomCodes": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && !data.exists() && newData.isString() && newData.parent().parent().child('games').child(newData.val()).child('hostId').val() === auth.uid && newData.parent().parent().child('games').child(newData.val()).child('roomCode').val() === $code"
+      }
+    },
+    "games": {
+      "$gameId": {
+        ".read": "auth != null && data.child('players').child(auth.uid).exists()",
+        ".write": "auth != null && newData.exists() && ((!data.exists() && newData.child('hostId').val() === auth.uid && newData.child('playerIds/0').val() === auth.uid && newData.child('players').child(auth.uid).exists() && newData.child('status').val() === 'WAITING') || (data.child('players').child(auth.uid).exists() && ((data.child('status').val() !== 'ACTION' && data.child('status').val() !== 'RESOLUTION') || data.child('playerIds').child('' + data.child('currentPlayerIndex').val()).val() === auth.uid)))",
+        "hostId": {
+          ".validate": "!data.exists() || newData.val() === data.val()"
+        },
+        "status": {
+          ".read": "auth != null"
+        },
+        "maxPlayers": {
+          ".read": "auth != null"
+        },
+        "playerIds": {
+          ".read": "auth != null",
+          "$slot": {
+            ".write": "auth != null && !data.exists() && newData.val() === auth.uid && root.child('games').child($gameId).child('status').val() === 'WAITING' && !root.child('games').child($gameId).child('players').child(auth.uid).exists() && newData.parent().parent().child('players').child(auth.uid).child('index').val() + '' === $slot && (($slot === '1' && data.parent().child('0').exists()) || ($slot === '2' && data.parent().child('1').exists() && root.child('games').child($gameId).child('maxPlayers').val() >= 3) || ($slot === '3' && data.parent().child('2').exists() && root.child('games').child($gameId).child('maxPlayers').val() >= 4))",
+            ".validate": "newData.isString() && (data.exists() ? newData.val() === data.val() : newData.parent().parent().child('status').val() === 'WAITING')"
+          }
+        },
+        "players": {
+          "$playerId": {
+            ".write": "auth != null && auth.uid === $playerId && ((!data.exists() && root.child('games').child($gameId).child('status').val() === 'WAITING' && newData.child('playerId').val() === auth.uid && newData.parent().parent().child('playerIds').child(newData.child('index').val() + '').val() === auth.uid) || (data.exists() && newData.exists()))",
+            "playerId": {
+              ".validate": "!data.exists() || newData.val() === data.val()"
+            },
+            "index": {
+              ".validate": "!data.exists() || newData.val() === data.val()"
+            }
+          }
+        },
+        "lightningEffect": {
+          ".write": "auth != null && root.child('games').child($gameId).child('players').child(auth.uid).exists()"
+        },
+        "scoreGainEffect": {
+          ".write": "auth != null && root.child('games').child($gameId).child('players').child(auth.uid).exists()"
+        },
+        "actionLog": {
+          ".write": "auth != null && root.child('games').child($gameId).child('players').child(auth.uid).exists()"
+        },
+        "actionLogs": {
+          ".write": "auth != null && root.child('games').child($gameId).child('players').child(auth.uid).exists()"
+        },
+        "updatedAt": {
+          ".write": "auth != null && root.child('games').child($gameId).child('players').child(auth.uid).exists()"
+        }
+      }
+    }
+  }
+}

@@ -12,6 +12,7 @@ export default defineConfig({
   cacheDir: path.resolve(root, 'node_modules/.vite-emulator'),
   define: {
     'import.meta.env.VITE_RTDB_EMULATOR_HOST': JSON.stringify(process.env.FIREBASE_DATABASE_EMULATOR_HOST),
+    'import.meta.env.VITE_AUTH_EMULATOR_HOST': JSON.stringify(process.env.FIREBASE_AUTH_EMULATOR_HOST),
   },
   resolve: {
     alias: [

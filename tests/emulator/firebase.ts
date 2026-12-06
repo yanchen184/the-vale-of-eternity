@@ -1,23 +1,62 @@
 /**
- * 測試用的 `@/lib/firebase`：只連本機 RTDB emulator。
+ * 測試用的 `@/lib/firebase`：只連本機 RTDB 與 Auth emulator。
  * 沒有 FIREBASE_DATABASE_EMULATOR_HOST 就直接失敗，不會退回正式資料庫。
  */
-import { initializeApp } from 'firebase/app'
-import { connectDatabaseEmulator, getDatabase } from 'firebase/database'
+import { initializeApp, type FirebaseApp } from 'firebase/app'
+import { connectAuthEmulator, getAuth } from 'firebase/auth'
+import { connectDatabaseEmulator, getDatabase, type Database } from 'firebase/database'
 
-const emulatorHost = import.meta.env.VITE_RTDB_EMULATOR_HOST
-const match = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(emulatorHost ?? '')
-if (!match) {
-  throw new Error('只能在本機 RTDB emulator 上執行：缺少 FIREBASE_DATABASE_EMULATOR_HOST')
+const PROJECT_ID = 'demo-voe'
+/** firebase.json 的 database.rules 只套用在預設實例 `<project>-default-rtdb`。 */
+const DATABASE_NAMESPACE = `${PROJECT_ID}-default-rtdb`
+
+function parseHost(value: string | undefined, name: string): [string, number] {
+  const match = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(value ?? '')
+  if (!match) throw new Error(`只能在本機 emulator 上執行：缺少 ${name}`)
+  return [match[1], Number(match[2])]
 }
 
-const [, host, port] = match
-const app = initializeApp({
-  projectId: 'demo-voe',
-  databaseURL: `http://${host}:${port}?ns=demo-voe`,
-})
+const [dbHost, dbPort] = parseHost(import.meta.env.VITE_RTDB_EMULATOR_HOST, 'FIREBASE_DATABASE_EMULATOR_HOST')
+const authEmulatorHost = import.meta.env.VITE_AUTH_EMULATOR_HOST
 
-export const database = getDatabase(app)
-connectDatabaseEmulator(database, host, Number(port))
+function createApp(name?: string): FirebaseApp {
+  const options = { projectId: PROJECT_ID, apiKey: 'demo-key', databaseURL: `http://${dbHost}:${dbPort}?ns=${DATABASE_NAMESPACE}` }
+  return name ? initializeApp(options, name) : initializeApp(options)
+}
+
+function connectDatabase(app: FirebaseApp, mockUserToken?: string | { sub: string }): Database {
+  const db = getDatabase(app)
+  connectDatabaseEmulator(db, dbHost, dbPort, mockUserToken ? { mockUserToken } : {})
+  return db
+}
+
+const app = createApp()
+
+export const auth = getAuth(app)
+if (authEmulatorHost) {
+  const [authHost, authPort] = parseHost(authEmulatorHost, 'FIREBASE_AUTH_EMULATOR_HOST')
+  connectAuthEmulator(auth, `http://${authHost}:${authPort}`, { disableWarnings: true })
+}
+
+/** 瀏覽器內由匿名登入帶身分；Node 測試由 actAs 切換。 */
+export let database: Database = connectDatabase(app)
+
+/** 不受規則限制的連線，只給測試佈置與讀取狀態用。 */
+export const adminDatabase: Database = connectDatabase(createApp('admin'), 'owner')
+
+/** 沒有登入的連線。 */
+export const guestDatabase: Database = connectDatabase(createApp('guest'))
+
+const identities = new Map<string, Database>()
+
+/** 之後的 `database` 操作都以 uid 身分送出（emulator 的 mock token）。 */
+export function actAs(uid: string): void {
+  let db = identities.get(uid)
+  if (!db) {
+    db = connectDatabase(createApp(`uid:${uid}`), { sub: uid })
+    identities.set(uid, db)
+  }
+  database = db
+}
 
 export default app

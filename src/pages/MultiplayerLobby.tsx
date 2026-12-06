@@ -8,6 +8,7 @@ console.log('[pages/MultiplayerLobby.tsx] v4.2.0 loaded')
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { multiplayerGameService } from '@/services/multiplayer-game'
+import { ensureSignedIn } from '@/services/identity'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { Input } from '@/components/ui/Input'
@@ -23,9 +24,6 @@ export const MultiplayerLobby: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
-  // Generate random player ID on mount
-  const [playerId] = useState(() => `player_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`)
-
   const handleCreateRoom = async () => {
     if (!playerName.trim()) {
       setError('請輸入玩家名稱')
@@ -36,6 +34,7 @@ export const MultiplayerLobby: React.FC = () => {
     setError('')
 
     try {
+      const playerId = await ensureSignedIn()
       const { gameId, roomCode: newRoomCode } = await multiplayerGameService.createRoom(
         playerId,
         playerName,
@@ -71,6 +70,7 @@ export const MultiplayerLobby: React.FC = () => {
     setError('')
 
     try {
+      const playerId = await ensureSignedIn()
       const gameId = await multiplayerGameService.joinRoom(roomCode, playerId, playerName)
 
       console.log(`[MultiplayerLobby] Joined room: ${roomCode}`)

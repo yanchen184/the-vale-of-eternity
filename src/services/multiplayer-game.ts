@@ -296,6 +296,8 @@ export interface SummonPayment {
 /**
  * Generate a 6-digit room code
  */
+const ROOM_CODE_ATTEMPTS = 5
+
 function generateRoomCode(): string {
   return Math.floor(100000 + Math.random() * 900000).toString()
 }
@@ -742,6 +744,31 @@ function activateOnScoreCard(
 }
 
 /** 在 transaction 內處理輪到的玩家的一張結算牌。 */
+/** 選牌結束時把各玩家確認的牌放進 currentDrawnCards、移出市場的寫入內容。 */
+function distributeConfirmedCards(
+  game: ResolutionEntryGame,
+  confirmedSelections: Record<string, string[] | string>,
+  marketIds: string[]
+): Record<string, unknown> {
+  const updates: Record<string, unknown> = {}
+  const confirmedIds = new Set<string>()
+  for (const [playerId, cardData] of Object.entries(confirmedSelections)) {
+    if (!cardData || !game.players?.[playerId]) continue
+    const cardIds = Array.isArray(cardData) ? cardData : [cardData]
+    updates[`players/${playerId}/currentDrawnCards`] = cardIds
+    for (const cardId of cardIds) {
+      confirmedIds.add(cardId)
+      updates[`cards/${cardId}/location`] = CardLocation.HAND
+      updates[`cards/${cardId}/ownerId`] = playerId
+      updates[`cards/${cardId}/selectedBy`] = null
+      updates[`cards/${cardId}/confirmedBy`] = null
+      updates[`cards/${cardId}/acquiredInRound`] = game.currentRound
+    }
+  }
+  updates.marketIds = marketIds.filter(id => !confirmedIds.has(id))
+  return updates
+}
+
 function applyResolutionCard(game: ResolutionEntryGame, playerId: string, cardInstanceId: string, activate: boolean): void {
   if (game.status !== 'RESOLUTION') {
     throw new Error('Not in resolution phase')
@@ -806,7 +833,6 @@ export class MultiplayerGameService {
     maxPlayers: 2 | 3 | 4,
     isExpansionMode: boolean = false
   ): Promise<{ gameId: string; roomCode: string }> {
-    const roomCode = generateRoomCode()
     const gameId = `game_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
 
     const initialPlayerState: PlayerState = {
@@ -836,9 +862,8 @@ export class MultiplayerGameService {
       availableArtifacts = artifacts.filter((id): id is string => id !== undefined && id !== null)
     }
 
-    const gameRoom: GameRoom = {
+    const gameRoom: Omit<GameRoom, 'roomCode'> = {
       gameId,
-      roomCode,
       hostId,
       status: 'WAITING',
       currentRound: 0,
@@ -860,12 +885,20 @@ export class MultiplayerGameService {
       endedAt: null,
     }
 
-    // Write to Firebase
-    await set(ref(database, `games/${gameId}`), gameRoom)
-    await set(ref(database, `games/${gameId}/players/${hostId}`), initialPlayerState)
-
-    console.log(`[MultiplayerGame] Created room ${roomCode} (${gameId})`)
-    return { gameId, roomCode }
+    // 房間、房主與房號索引同一筆寫入；房號已被使用時規則會拒絕，換一組重試
+    for (let attempt = 1; ; attempt++) {
+      const roomCode = generateRoomCode()
+      try {
+        await update(ref(database), {
+          [`games/${gameId}`]: { ...gameRoom, roomCode, players: { [hostId]: initialPlayerState } },
+          [`roomCodes/${roomCode}`]: gameId,
+        })
+        console.log(`[MultiplayerGame] Created room ${roomCode} (${gameId})`)
+        return { gameId, roomCode }
+      } catch (error) {
+        if (attempt >= ROOM_CODE_ATTEMPTS) throw error
+      }
+    }
   }
 
   /**
@@ -876,63 +909,63 @@ export class MultiplayerGameService {
     playerId: string,
     playerName: string
   ): Promise<string> {
-    // Find game by room code
-    const gamesRef = ref(database, 'games')
-    const snapshot = await get(gamesRef)
-
-    if (!snapshot.exists()) {
-      throw new Error('No games found')
-    }
-
-    const games = snapshot.val()
-    const gameEntry = Object.entries(games).find(
-      ([_, game]: [string, any]) => game.roomCode === roomCode
-    )
-
-    if (!gameEntry) {
+    const codeSnapshot = await get(ref(database, `roomCodes/${roomCode}`))
+    if (!codeSnapshot.exists()) {
       throw new Error(`Room ${roomCode} not found`)
     }
+    const gameId = codeSnapshot.val() as string
 
-    const [gameId, gameData] = gameEntry as [string, GameRoom]
+    // 加入時只寫自己的玩家資料與下一個座位；同時有人搶同一座位時，重讀後再試
+    let previousCount = -1
+    for (;;) {
+      const [statusSnap, maxSnap, idsSnap] = await Promise.all([
+        get(ref(database, `games/${gameId}/status`)),
+        get(ref(database, `games/${gameId}/maxPlayers`)),
+        get(ref(database, `games/${gameId}/playerIds`)),
+      ])
+      if (!statusSnap.exists()) {
+        throw new Error(`Room ${roomCode} not found`)
+      }
+      const playerIds = (idsSnap.val() as string[] | null) ?? []
+      if (statusSnap.val() !== 'WAITING') {
+        throw new Error('Game already started')
+      }
+      if (playerIds.includes(playerId)) {
+        throw new Error('Already in this room')
+      }
+      if (playerIds.length >= (maxSnap.val() as number)) {
+        throw new Error('Room is full')
+      }
 
-    if (gameData.status !== 'WAITING') {
-      throw new Error('Game already started')
+      const playerIndex = playerIds.length
+      const newPlayer: PlayerState = {
+        playerId,
+        name: playerName,
+        index: playerIndex,
+        color: getColorByIndex(playerIndex), // Assign color based on player index
+        hand: [],
+        field: [],
+        sanctuary: [],
+        stones: { ONE: 0, THREE: 0, SIX: 0, WATER: 0, FIRE: 0, EARTH: 0, WIND: 0 },
+        score: playerIndex + 1, // Players start with score equal to their position (1, 2, 3, 4)
+        isReady: false,
+        hasPassed: false,
+        isConnected: true,
+        isFlipped: false,
+        zoneBonus: 0, // Start with +0 zone bonus
+      }
+
+      try {
+        await update(ref(database, `games/${gameId}`), {
+          [`players/${playerId}`]: newPlayer,
+          [`playerIds/${playerIndex}`]: playerId,
+        })
+        break
+      } catch (error) {
+        if (playerIndex === previousCount) throw error
+        previousCount = playerIndex
+      }
     }
-
-    if (gameData.playerIds.length >= gameData.maxPlayers) {
-      throw new Error('Room is full')
-    }
-
-    if (gameData.playerIds.includes(playerId)) {
-      throw new Error('Already in this room')
-    }
-
-    // Add player
-    const playerIndex = gameData.playerIds.length
-    const newPlayer: PlayerState = {
-      playerId,
-      name: playerName,
-      index: playerIndex,
-      color: getColorByIndex(playerIndex), // Assign color based on player index
-      hand: [],
-      field: [],
-      sanctuary: [],
-      stones: { ONE: 0, THREE: 0, SIX: 0, WATER: 0, FIRE: 0, EARTH: 0, WIND: 0 },
-      score: playerIndex + 1, // Players start with score equal to their position (1, 2, 3, 4)
-      isReady: false,
-      hasPassed: false,
-      isConnected: true,
-      isFlipped: false,
-      zoneBonus: 0, // Start with +0 zone bonus
-    }
-
-    await update(ref(database, `games/${gameId}`), {
-      playerIds: [...gameData.playerIds, playerId],
-      updatedAt: Date.now(),
-    })
-
-    await set(ref(database, `games/${gameId}/players/${playerId}`), newPlayer)
-
     console.log(`[MultiplayerGame] Player ${playerName} joined room ${roomCode}`)
     return gameId
   }
@@ -1371,13 +1404,12 @@ export class MultiplayerGameService {
       throw new Error(`請選擇 ${selectionLimit} 張卡片 (目前已選 ${selectedCards.length} 張)`)
     }
 
-    // Mark all selected cards as confirmed (locked)
+    // 鎖定選牌、補市場、換人或發牌進行動階段，全部同一筆寫入
     const selectedCardIds = selectedCards.map(c => c.instanceId)
-    for (const card of selectedCards) {
-      await update(ref(database, `games/${gameId}/cards/${card.instanceId}`), {
-        confirmedBy: playerId,
-        selectedBy: null, // Clear selectedBy, now using confirmedBy
-      })
+    const updates: Record<string, unknown> = {}
+    for (const id of selectedCardIds) {
+      updates[`cards/${id}/confirmedBy`] = playerId
+      updates[`cards/${id}/selectedBy`] = null
     }
 
     // Initialize confirmedSelections if it doesn't exist
@@ -1467,11 +1499,9 @@ export class MultiplayerGameService {
       if (cardsNeeded > 0) {
         const previousDiscardIds = Array.isArray(game.discardIds) ? game.discardIds : []
         const draw = drawCards(game.deckIds, previousDiscardIds, cardsNeeded)
-        const updates: Record<string, unknown> = {
-          marketIds: [...marketIds, ...draw.drawn],
-          deckIds: draw.deckIds,
-          discardIds: draw.discardIds,
-        }
+        updates.marketIds = [...marketIds, ...draw.drawn]
+        updates.deckIds = draw.deckIds
+        updates.discardIds = draw.discardIds
         for (const [id, location] of Object.entries(locationUpdatesForDraw(draw, previousDiscardIds))) {
           updates[`cards/${id}/location`] = location
           if (location === CardLocation.DECK) {
@@ -1480,106 +1510,31 @@ export class MultiplayerGameService {
             updates[`cards/${id}/confirmedBy`] = null
           }
         }
-        await update(gameRef, updates)
 
         console.log(`[MultiplayerGame] Refilled market with ${draw.drawn.length}/${cardsNeeded} cards for Round 2${draw.reshuffled ? ' (discard reshuffled)' : ''}`)
       }
     }
 
-    // Update game state
+    updates['huntingPhase/confirmedSelections'] = confirmedSelections
+    updates['huntingPhase/selections'] = selections
+    updates.updatedAt = Date.now()
     if (huntingComplete) {
-      // Hunting phase complete (all rounds finished)
-      await update(gameRef, {
-        'huntingPhase/confirmedSelections': confirmedSelections,
-        'huntingPhase/selections': selections,
+      Object.assign(updates, distributeConfirmedCards(game, confirmedSelections, marketIds), {
         'huntingPhase/isComplete': true,
         status: 'ACTION',
         currentPlayerIndex: startingPlayerIndex,
         passedPlayerIds: [],
-        updatedAt: Date.now(),
       })
-
-      // Distribute confirmed cards to players
-      await this.distributeConfirmedCards(gameId)
-      console.log(`[MultiplayerGame] All players confirmed selections, moving to ACTION phase`)
     } else {
-      // Not all players confirmed yet, move to next player
-      await update(gameRef, {
-        'huntingPhase/confirmedSelections': confirmedSelections,
-        'huntingPhase/selections': selections,
-        'huntingPhase/currentPlayerIndex': finalNextIndex,
-        'huntingPhase/round': finalNextRound,
-        updatedAt: Date.now(),
-      })
+      updates['huntingPhase/currentPlayerIndex'] = finalNextIndex
+      updates['huntingPhase/round'] = finalNextRound
+    }
+    await update(gameRef, updates)
+    if (huntingComplete) {
+      console.log(`[MultiplayerGame] All players confirmed selections, moving to ACTION phase`)
     }
 
     console.log(`[MultiplayerGame] Player ${playerId} confirmed selection of ${selectedCardIds.length} card(s): ${selectedCardIds.join(', ')}`)
-  }
-
-  /**
-   * Distribute confirmed cards to players' hands after hunting phase ends
-   * Supports both single card (string) and multiple cards (string[]) per player
-   * @private
-   */
-  private async distributeConfirmedCards(gameId: string): Promise<void> {
-    const gameSnapshot = await get(ref(database, `games/${gameId}`))
-    if (!gameSnapshot.exists()) {
-      throw new Error('Game not found')
-    }
-
-    const game: GameRoom = gameSnapshot.val()
-    const confirmedSelections = game.huntingPhase?.confirmedSelections || {}
-
-    console.log('[MultiplayerGame] Distributing confirmed cards:', confirmedSelections)
-
-    const allConfirmedCardIds: string[] = []
-
-    for (const [playerId, cardData] of Object.entries(confirmedSelections)) {
-      if (!cardData) continue
-
-      // CardData should always be an array now (after fix in confirmCardSelection)
-      // But keep backward compatibility check just in case
-      const cardIds = Array.isArray(cardData) ? cardData : [cardData]
-      allConfirmedCardIds.push(...cardIds)
-
-      // Get current player state
-      const playerSnapshot = await get(ref(database, `games/${gameId}/players/${playerId}`))
-      if (!playerSnapshot.exists()) continue
-
-      const player: PlayerState = playerSnapshot.val()
-      const currentHand = Array.isArray(player.hand) ? player.hand : []
-      const currentField = Array.isArray(player.field) ? player.field : []
-      // Put selected cards in currentDrawnCards instead of hand
-      const currentDrawnCards = cardIds
-
-      // Update player's currentDrawnCards (not hand)
-      await update(ref(database, `games/${gameId}/players/${playerId}`), {
-        hand: currentHand,
-        field: currentField,
-        currentDrawnCards: currentDrawnCards,
-      })
-
-      // Update each card's location and clear markers
-      for (const cardId of cardIds) {
-        await update(ref(database, `games/${gameId}/cards/${cardId}`), {
-          location: CardLocation.HAND,
-          ownerId: playerId,
-          selectedBy: null,
-          confirmedBy: null,
-          acquiredInRound: game.currentRound, // Mark which round this card was acquired
-        })
-      }
-    }
-
-    // Remove confirmed cards from market
-    const updatedMarketIds = (game.marketIds || []).filter(
-      (id: string) => !allConfirmedCardIds.includes(id)
-    )
-    await update(ref(database, `games/${gameId}`), {
-      marketIds: updatedMarketIds,
-    })
-
-    console.log('[MultiplayerGame] Confirmed card distribution complete')
   }
 
   /**
@@ -2875,25 +2830,23 @@ export class MultiplayerGameService {
     playerId: string,
     coinType: StoneType
   ): Promise<void> {
-    const result = await runTransaction(ref(database, `games/${gameId}`), (game: ResolutionEntryGame | null) => {
-      if (!game) return game
-      const player = game.players?.[playerId]
-      if (!player) {
-        throw new Error('Player not found')
-      }
+    // 只改自己的玩家節點，非自己回合時規則也允許（例如別人的效果讓石頭超過上限）
+    const cardsSnapshot = await get(ref(database, `games/${gameId}/cards`))
+    const cards: Record<string, CardInstanceData> = cardsSnapshot.exists() ? cardsSnapshot.val() : {}
+    const result = await runTransaction(ref(database, `games/${gameId}/players/${playerId}`), (player: PlayerState | null) => {
+      if (!player) return player
       const stones: StonePool = { ...EMPTY_STONE_POOL, ...(player.stones || {}) }
       if (stones[coinType] <= 0) {
         throw new Error(`Player does not have ${coinType} coins`)
       }
-      const limit = stoneLimit(fieldTemplatesOf(Array.isArray(player.field) ? player.field : [], game.cards ?? {}))
+      const limit = stoneLimit(fieldTemplatesOf(Array.isArray(player.field) ? player.field : [], cards))
       if (excessStones(stones, limit) === 0) {
         throw new Error(`石頭未超過上限 ${limit} 顆，不能丟回銀行；召喚費用會自動扣除`)
       }
-      player.stones = { ...stones, [coinType]: stones[coinType] - 1 }
-      return game
+      return { ...player, stones: { ...stones, [coinType]: stones[coinType] - 1 } }
     })
     if (!result.committed) {
-      throw new Error('Game not found')
+      throw new Error('Player not found')
     }
   }
 
