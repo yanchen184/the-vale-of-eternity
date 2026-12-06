@@ -45,7 +45,25 @@
 - 未對正式大廳、正式 Firebase 專案或真實帳號測試；全部在本機假大廳與 emulator 驗證。
 - 過期票證只有單元測試：假大廳不能簽過期票證。
 - `tests/lobby/` 的瀏覽器實測沒有進 CI，因為需要 game-lobby 的 `public/`。
-- 規則模式已擋下：刪除整份或改寫既有行動紀錄、以別人的 uid 或名稱新增紀錄、寫入沒用到的 `actionLogs` 路徑、遊戲結束後改分數或狀態（`tests/emulator/tamper.test.ts`、`tests/emulator/lobby-full-game.test.ts`）。
-- 規則模式仍擋不住（要靠伺服器權威模式，對照 `tests/emulator/server/tamper.test.ts`）：對局中改自己的分數與石頭、輪到的玩家改對手分數、選牌階段任何成員改整個房間、刪掉單筆或截短行動紀錄、觸發或清除全房特效。
+- 規則模式（`database.rules.json`，本分支要部署的）與伺服器權威模式（`database.rules.server.json` + `gameAction`，需 Blaze，未部署）的差異見下表。
 - 匿名玩家改用大廳帳號後 uid 改變，看不到用匿名身分開的舊房間。
 - 大廳換鑰後最多 60 秒內，帶新 `kid` 的票證可能被拒。
+
+### 規則模式與伺服器模式的安全差異
+
+「擋下」= emulator 測試實際寫入並收到權限錯誤；「擋不住」= 測試實際寫入成功。
+
+| 用戶端直接寫資料庫 | 規則模式 | 測試 | 伺服器模式 | 測試 |
+|---|---|---|---|---|
+| 刪掉整份行動紀錄 | 擋下 | TAMP-1 | 擋下 | TAMP-S1 |
+| 改寫既有紀錄的欄位 | 擋下 | TAMP-2 | 擋下 | TAMP-S1 |
+| 以別人的 uid 或名稱新增紀錄 | 擋下 | TAMP-3 | 擋下（名稱取自房間） | TAMP-S3 |
+| 寫入沒用到的 `actionLogs` | 擋下 | TAMP-4 | 擋下 | TAMP-S1 |
+| 遊戲結束後改分數、狀態或玩家資料 | 擋下 | TAMP-6、LOBBY-FULL-1 | 未另測結束後；對局中寫分數與狀態已擋下 | TAMP-S2 |
+| 對局中改自己的分數與石頭 | **擋不住** | KNOWN-1 | 擋下 | TAMP-S2 |
+| 輪到的玩家改對手分數 | **擋不住** | KNOWN-2 | 擋下 | TAMP-S2 |
+| 選牌階段任何成員改整個房間（例如直接設為結束） | **擋不住** | KNOWN-3 | 擋下 | TAMP-S2 |
+| 觸發或清除全房閃電、計分特效 | **擋不住** | KNOWN-4 | 擋下 | TAMP-S2 |
+| 刪掉單筆或截短行動紀錄 | **擋不住** | KNOWN-5 | 擋下 | TAMP-S1 |
+
+規則模式只檢查身分與輪次，不檢查遊戲邏輯；表中「擋不住」的五項要等伺服器權威模式上線才會擋下。伺服器模式的測試在 `tests/emulator/server/tamper.test.ts`，CI 以 `emulators:exec --config firebase.server.json --only database,auth,functions` 搭配 `tests/emulator/vitest.server.config.ts` 執行；TAMP-S2 的房間改寫在行動階段測，不是選牌階段。

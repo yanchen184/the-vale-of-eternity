@@ -203,12 +203,22 @@
 
 ### Requirement: 4 人完整對局
 
-4 人局 SHALL 能從第 1 回合打到第 10 回合結束，過程中牌的總數維持 70 張。
+4 人局 SHALL 能從第 1 回合打到遊戲結束，過程中牌的總數維持 70 張。遊戲在第 10 回合結算完，或有人在回合結算完達到 60 分時結束；結束前每回合市場都補到 8 張。
 
-#### Scenario: 打完一局（FULL-1）
+#### Scenario: 打滿 10 回合（FULL-1）
 
-- **WHEN** 每位玩家每回合賣一張、收一張，付得起就召喚
-- **THEN** 第 1 至 9 回合市場都是 8 張，第 10 回合結束後狀態為已結束
+- **WHEN** 固定牌序下每位玩家每回合賣一張、收一張，付得起就召喚，沒人達到 60 分
+- **THEN** 第 1 至 9 回合市場都是 8 張，中途棄牌洗回牌庫，第 10 回合結算完狀態為已結束
+
+#### Scenario: 提前達 60 分（FULL-2）
+
+- **WHEN** 固定牌序下以同樣打法，有人在第 10 回合前的回合結算完達到 60 分
+- **THEN** 該回合結算完狀態為已結束，不進下一回合
+
+#### Scenario: 隨機牌序（FULL-3）
+
+- **WHEN** 隨機牌序下以同樣打法打完一局
+- **THEN** 只有最後一回合達到結束條件（第 10 回合或 60 分），牌數守恆
 
 ### Requirement: 同時操作不重複扣款或複製牌
 
@@ -289,7 +299,9 @@
 | 牌庫不足時洗回棄牌 | ROUND-4 | `tests/emulator/current-state.test.ts` | ROUND-4 牌庫與棄牌堆都不夠時，選完剩下的牌就結束選牌 | 已驗 |
 | 牌庫不足時洗回棄牌 | ROUND-4b | `tests/emulator/current-state.test.ts` | ROUND-4b 牌庫與棄牌堆都空時，直接進行動階段 | 已驗 |
 | 牌庫不足時洗回棄牌 | — | `src/services/__tests__/round-transition.test.ts` | drawCards、locationUpdatesForDraw | 已驗 |
-| 4 人完整對局 | FULL-1 | `tests/emulator/full-game.test.ts` | FULL-1 打滿 10 回合後結束，牌數守恆，召喚有扣石頭 | 已驗 |
+| 4 人完整對局 | FULL-1 | `tests/emulator/full-game.test.ts` | FULL-1 固定牌序：沒人達 60 分，打滿 10 回合後結束，中途洗回棄牌，牌數守恆 | 已驗 |
+| 4 人完整對局 | FULL-2 | `tests/emulator/full-game.test.ts` | FULL-2 固定牌序：有人達 60 分，該回合結算完就結束，不打到第 10 回合 | 已驗 |
+| 4 人完整對局 | FULL-3 | `tests/emulator/full-game.test.ts` | FULL-3 隨機牌序：依規則在第 10 回合或有人達 60 分時結束，牌數守恆 | 已驗 |
 | 同時操作不重複扣款或複製牌 | CONC-1 | `tests/emulator/rule-fixes.test.ts` | CONC-1 同一張小惡魔 F002 同時召喚兩次：只成功一次，只付一次費用、只拿一次效果石頭 | 已驗 |
 | 同時操作不重複扣款或複製牌 | CONC-2 | `tests/emulator/rule-fixes.test.ts` | CONC-2 同時召喚兩張不同的手牌：兩張都在場上，費用各付一次，沒有牌消失 | 已驗 |
 | 同時操作不重複扣款或複製牌 | CONC-3 | `tests/emulator/rule-fixes.test.ts` | CONC-3 同時收回同一張剛召喚的牌兩次：只退一次石頭，手牌只有一張 | 已驗 |
@@ -298,7 +310,7 @@
 | 結算與回合結束只生效一次 | CONC-6 | `tests/emulator/security.test.ts` | CONC-6 同時按兩次回合結束：只結束一次，輪到下一位 | 已驗 |
 | 結算與回合結束只生效一次 | CONC-7 | `tests/emulator/security.test.ts` | CONC-7 結算時同時按兩次結束結算：只結束一次 | 已驗 |
 
-- ROUND-3、ROUND-4、RES-5 直接把狀態設為結算來推進；FULL-1 從開局只透過服務方法打完一局，打法固定，不涵蓋各牌效果的選擇。
+- ROUND-3、ROUND-4、RES-5 直接把狀態設為結算來推進；FULL-1 至 FULL-3 從開局只透過服務方法打完一局，打法固定，不涵蓋各牌效果的選擇。FULL-1、FULL-2 的牌序可重現：開局洗牌期間以固定種子取代測試行程的 `Math.random`，棄牌洗回牌庫時改用依種子與牌內容排序的洗牌（`tests/emulator/seeded.ts`，由 setup 檔 `tests/emulator/seeded-reshuffle.ts` 替換抽牌時的洗牌），交易重跑也得到同一順序；伺服器模式的洗牌在 functions emulator 執行，種子無效，只跑 FULL-3。
 - 降費套用 A002、A006 與擴充牌 DLC_F006（見 `card-effects` 規格）；免費召喚見 `card-effects` 規格。
 - 付款組合由系統自動選，玩家不能指定要付哪些石頭。
 - 拿石頭與退款不扣減銀行庫存。

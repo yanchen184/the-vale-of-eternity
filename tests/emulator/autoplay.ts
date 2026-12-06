@@ -9,7 +9,8 @@ import {
   afterFreeSummon, freeSummonEffect, freeSummonOptions, freeSummonTargets, type FreeSummonChoice, type InstantCheck, type SummonZones,
 } from '@/lib/free-summon'
 import { instantChoiceAvailable, type EffectChoice } from '@/lib/choice-effects'
-import { discardExcessStones, readGame, readPlayer, resolutionChoice, summonChoices } from './helpers'
+import { expect } from 'vitest'
+import { discardExcessStones, finishHunting, readGame, readPlayer, resolutionChoice, summonChoices } from './helpers'
 
 export const TOTAL_CARDS = 70
 const templateOf = (instanceId: string) => BASE_CARDS.find(c => instanceId.startsWith(`${c.id}-`))
@@ -101,6 +102,51 @@ export async function playAction(gameId: string, playerId: string, round: number
   }
   await service.passTurn(gameId, playerId)
   return tamed
+}
+
+export interface RoundLog {
+  round: number
+  /** 回合結束後的市場張數；遊戲結束時為 0 */
+  market: number
+  tamed: number
+  reshuffled: boolean
+  /** 回合結算完的最高分 */
+  topScore: number
+}
+
+/** 從選牌打到遊戲結束，每回合前後檢查牌數守恆，回傳每回合的紀錄與結束時的房間。 */
+export async function playToEnd(gameId: string, maxRounds = 10): Promise<{ game: GameRoom; log: RoundLog[] }> {
+  const log: RoundLog[] = []
+  let game = await readGame(gameId)
+  while (game.status !== 'ENDED') {
+    expect(game.status).toBe('HUNTING')
+    const round = game.currentRound
+    const deckBefore = game.deckIds?.length ?? 0
+    expect(await countCards(gameId)).toBe(TOTAL_CARDS)
+
+    await finishHunting(gameId)
+    game = await readGame(gameId)
+    expect(game.status).toBe('ACTION')
+
+    let tamed = 0
+    while (game.status === 'ACTION') {
+      tamed += await playAction(gameId, game.playerIds[game.currentPlayerIndex], round)
+      game = await readGame(gameId)
+    }
+    await playResolution(gameId)
+    game = await readGame(gameId)
+    expect(await countCards(gameId)).toBe(TOTAL_CARDS)
+
+    const market = game.marketIds?.length ?? 0
+    const scores = await Promise.all(game.playerIds.map(async id => (await readPlayer(gameId, id)).score))
+    log.push({
+      round, market, tamed,
+      reshuffled: game.status !== 'ENDED' && deckBefore < game.playerIds.length * 2 + market,
+      topScore: Math.max(...scores),
+    })
+    expect(log.length).toBeLessThanOrEqual(maxRounds)
+  }
+  return { game, log }
 }
 
 /** 結算階段：依序處理每位玩家待結算的牌並結束結算。 */

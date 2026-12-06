@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
+import { vi } from 'vitest'
 import { get, onValue, ref, update } from 'firebase/database'
 import { actAs, adminDatabase, database } from './firebase'
+import { seededRandom } from './seeded'
 import { multiplayerGameService as service, playerChoiceContext, type ChoiceGameState, type GameRoom } from '@/services/multiplayer-game'
 import { CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, COPY_CARD_IDS, choicePrompt, copiedChoicePrompt, type ChoiceContext, type EffectChoice } from '@/lib/choice-effects'
 import { getBaseCardById } from '@/data/cards'
@@ -38,8 +40,12 @@ function observed(target: ReturnType<typeof ref>, expected: unknown): Promise<vo
   })
 }
 
-/** 建立並開始一局；玩家依座位為 p0、p1…，每位玩家都比照遊戲頁面持續訂閱房間。 */
-export async function startRoom(playerCount: number, expansion = false): Promise<string> {
+/**
+ * 建立並開始一局；玩家依座位為 p0、p1…，每位玩家都比照遊戲頁面持續訂閱房間。
+ * 給 seed 時，開局洗牌期間以固定種子的亂數取代 Math.random；只影響測試行程內的服務，
+ * 伺服器模式的洗牌在 functions emulator 執行，不受影響。
+ */
+export async function startRoom(playerCount: number, expansion = false, seed?: number): Promise<string> {
   const { gameId, roomCode } = await service.createRoom('p0', 'P0', Math.max(playerCount, 2), expansion)
   for (let seat = 1; seat < playerCount; seat++) {
     await service.joinRoom(roomCode, `p${seat}`, `P${seat}`)
@@ -49,7 +55,16 @@ export async function startRoom(playerCount: number, expansion = false): Promise
     actAs(`p${seat}`)
     onValue(ref(database, `games/${gameId}`), () => undefined)
   }
-  await service.startGame(gameId, 'p0')
+  if (seed === undefined) {
+    await service.startGame(gameId, 'p0')
+    return gameId
+  }
+  const random = vi.spyOn(Math, 'random').mockImplementation(seededRandom(seed))
+  try {
+    await service.startGame(gameId, 'p0')
+  } finally {
+    random.mockRestore()
+  }
   return gameId
 }
 
