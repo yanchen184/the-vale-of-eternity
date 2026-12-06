@@ -20,8 +20,9 @@ import {
 } from 'lucide-react'
 import { Button, Input, Modal } from '@/components/ui'
 import { useLobbyStore, useToastStore } from '@/stores'
-import { signInAnon, getStoredPlayerName, setStoredPlayerName } from '@/services/auth'
-import { createGame, joinGame } from '@/services/game'
+import { getStoredPlayerName, setStoredPlayerName } from '@/services/auth'
+import { ensureSignedIn } from '@/services/identity'
+import { multiplayerGameService } from '@/services/multiplayer-game'
 import { APP_VERSION } from '@/data/constants'
 import { cn } from '@/lib/utils'
 
@@ -159,17 +160,21 @@ export function Home() {
 
     setLoading(true)
     try {
-      const user = await signInAnon()
+      const playerId = await ensureSignedIn()
       setPlayerName(tempName)
       setStoredPlayerName(tempName)
 
-      const game = await createGame(user.uid, tempName, {
+      const { gameId, roomCode: newRoomCode } = await multiplayerGameService.createRoom(
+        playerId,
+        tempName,
         maxPlayers,
-        useExpansion,
-      })
+        useExpansion
+      )
 
-      toast.success(`房間已創建！代碼：${game.roomCode}`)
-      navigate(`/lobby/${game.id}`)
+      toast.success(`房間已創建！代碼：${newRoomCode}`)
+      navigate(`/multiplayer/${gameId}`, {
+        state: { playerId, playerName: tempName, roomCode: newRoomCode, isHost: true },
+      })
     } catch (error) {
       toast.error('創建房間失敗')
       console.error(error)
@@ -191,20 +196,17 @@ export function Home() {
 
     setLoading(true)
     try {
-      const user = await signInAnon()
+      const playerId = await ensureSignedIn()
       setPlayerName(tempName)
       setStoredPlayerName(tempName)
 
-      const game = await joinGame(roomCode.toUpperCase(), user.uid, tempName)
-      if (!game) {
-        toast.error('找不到房間')
-        setLoading(false)
-        return
-      }
+      const gameId = await multiplayerGameService.joinRoom(roomCode, playerId, tempName)
 
       toast.success('成功加入房間！')
       setShowJoinModal(false)
-      navigate(`/lobby/${game.id}`)
+      navigate(`/multiplayer/${gameId}`, {
+        state: { playerId, playerName: tempName, roomCode, isHost: false },
+      })
     } catch (error) {
       const message = error instanceof Error ? error.message : '加入房間失敗'
       toast.error(message)

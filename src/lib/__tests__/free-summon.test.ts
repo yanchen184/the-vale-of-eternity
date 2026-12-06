@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { getBaseCardById } from '@/data/cards'
-import { freeSummonOptions, resolveFreeSummon, type FreeSummonCard } from '../free-summon'
+import { freeSummonOptions, freeSummonTargets, resolveFreeSummon, type FreeSummonCard } from '../free-summon'
 
 /** instanceId 用「牌號-序號」，牌面資料由牌號查 */
 const cardOf = (instanceId: string): FreeSummonCard | undefined => getBaseCardById(instanceId.split('-')[0])
@@ -64,5 +64,32 @@ describe('幼年森靈 E001：棄 1 張手牌，免費召喚另 1 張', () => {
       discarded: ['F001-0', 'D001-0'],
       freeSummoned: ['D001-0', 'D002-0'],
     })
+  })
+})
+
+describe('連鎖無法完成的目標不能選（fr:365、art:52）', () => {
+  it('幼年森靈：手牌只剩龍蛋和非龍卡時，龍蛋不是可召喚的目標', () => {
+    const zones = { hand: ['D001-0', 'F001-0'], field: ['E001-0'] }
+    expect(freeSummonOptions('E001-0', zones, 2, cardOf)).toEqual({
+      discard: 'HAND_CARD',
+      discardCandidates: ['D001-0'],
+      targets: ['F001-0'],
+    })
+    expect(() => resolveFreeSummon('E001-0', zones, 2, cardOf, { targetId: 'D001-0', discardId: 'F001-0' })).toThrow('不能免費召喚')
+  })
+
+  it('可選的目標取決於棄掉哪張：棄掉唯一的龍卡後龍蛋不能選', () => {
+    const zones = { hand: ['D001-0', 'D002-0', 'F001-0'], field: ['E001-0'] }
+    expect(freeSummonTargets('E001-0', zones, 2, cardOf, 'D002-0')).toEqual(['F001-0'])
+    expect(freeSummonTargets('E001-0', zones, 2, cardOf, 'F001-0')).toEqual(['D001-0', 'D002-0'])
+    expect(() =>
+      resolveFreeSummon('E001-0', zones, 2, cardOf, { targetId: 'D001-0', discardId: 'D002-0', then: { targetId: 'F001-0' } })
+    ).toThrow('不能免費召喚')
+  })
+
+  it('所有選法都無法完成時，幼年森靈本身不能召喚', () => {
+    const zones = { hand: ['D001-0', 'D001-1'], field: ['E001-0'] }
+    expect(freeSummonOptions('E001-0', zones, 2, cardOf)).toBeNull()
+    expect(() => resolveFreeSummon('E001-0', zones, 2, cardOf, undefined)).toThrow('不能召喚這張牌')
   })
 })

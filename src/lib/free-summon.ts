@@ -36,28 +36,75 @@ export function freeSummonEffect(card: FreeSummonCard | undefined): CardEffect |
   )
 }
 
+type CardLookup = (instanceId: string) => FreeSummonCard | undefined
+
+interface FreeSummonPick {
+  targetId: string
+  discardId?: string
+}
+
+/** summonedId 以 pick 結算免費召喚後的手牌與場上。 */
+export function afterFreeSummon(summonedId: string, zones: SummonZones, pick: FreeSummonPick): SummonZones {
+  const discarded = pick.discardId ?? summonedId
+  return {
+    hand: zones.hand.filter(id => id !== pick.targetId && id !== discarded),
+    field: [...zones.field.filter(id => id !== discarded), pick.targetId],
+  }
+}
+
 /**
- * 剛召喚到場上的 summonedId 發動免費召喚時可選的牌；條件不成立（沒有可召喚的牌或場地滿）回傳 null。
+ * summonedId 的免費召喚可以選的 (棄牌, 目標) 組合。
+ * 目標本身也有免費召喚時，只保留整條連鎖都能完成的目標（fr:365、art:52：即時效果無法完整執行就不能召喚）。
+ */
+function completablePicks(summonedId: string, zones: SummonZones, maxField: number, cardOf: CardLookup): FreeSummonPick[] {
+  const effect = freeSummonEffect(cardOf(summonedId))
+  if (!effect) return []
+  const targets = zones.hand.filter(id => !effect.targetElement || cardOf(id)?.element === effect.targetElement)
+
+  let picks: FreeSummonPick[]
+  if (effect.discard === 'SELF') {
+    picks = targets.map(targetId => ({ targetId }))
+  } else {
+    if (zones.field.length >= maxField) return []
+    picks = zones.hand.flatMap(discardId => targets.filter(id => id !== discardId).map(targetId => ({ targetId, discardId })))
+  }
+  return picks.filter(pick => canComplete(pick.targetId, afterFreeSummon(summonedId, zones, pick), maxField, cardOf))
+}
+
+function canComplete(summonedId: string, zones: SummonZones, maxField: number, cardOf: CardLookup): boolean {
+  return !freeSummonEffect(cardOf(summonedId)) || completablePicks(summonedId, zones, maxField, cardOf).length > 0
+}
+
+/**
+ * 剛召喚到場上的 summonedId 發動免費召喚時可選的牌；沒有能完成的選法（沒有可召喚的牌、場地滿、連鎖無法完成）回傳 null。
  * zones 為 summonedId 已在場上、已離開手牌後的狀態。
  */
 export function freeSummonOptions(
   summonedId: string,
   zones: SummonZones,
   maxField: number,
-  cardOf: (instanceId: string) => FreeSummonCard | undefined
+  cardOf: CardLookup
 ): FreeSummonOptions | null {
   const effect = freeSummonEffect(cardOf(summonedId))
-  if (!effect) return null
-  const matches = (id: string) => !effect.targetElement || cardOf(id)?.element === effect.targetElement
+  const picks = completablePicks(summonedId, zones, maxField, cardOf)
+  if (!effect || picks.length === 0) return null
+  const unique = (ids: (string | undefined)[]) => [...new Set(ids.filter((id): id is string => id !== undefined))]
+  return effect.discard === 'SELF'
+    ? { discard: 'SELF', discardCandidates: [], targets: unique(picks.map(p => p.targetId)) }
+    : { discard: 'HAND_CARD', discardCandidates: unique(picks.map(p => p.discardId)), targets: unique(picks.map(p => p.targetId)) }
+}
 
-  if (effect.discard === 'SELF') {
-    const targets = zones.hand.filter(matches)
-    return targets.length > 0 ? { discard: 'SELF', discardCandidates: [], targets } : null
-  }
-
-  const targets = zones.hand.filter(matches)
-  const canResolve = zones.field.length < maxField && zones.hand.length >= 2 && targets.length > 0
-  return canResolve ? { discard: 'HAND_CARD', discardCandidates: [...zones.hand], targets } : null
+/** 已選定棄牌（HAND_CARD）或不需棄牌（SELF）時，可以免費召喚的牌。 */
+export function freeSummonTargets(
+  summonedId: string,
+  zones: SummonZones,
+  maxField: number,
+  cardOf: CardLookup,
+  discardId?: string
+): string[] {
+  return completablePicks(summonedId, zones, maxField, cardOf)
+    .filter(pick => pick.discardId === discardId)
+    .map(pick => pick.targetId)
 }
 
 /**
@@ -68,7 +115,7 @@ export function resolveFreeSummon(
   summonedId: string,
   zones: SummonZones,
   maxField: number,
-  cardOf: (instanceId: string) => FreeSummonCard | undefined,
+  cardOf: CardLookup,
   choice: FreeSummonChoice | undefined
 ): SummonOutcome {
   const outcome: SummonOutcome = { hand: [...zones.hand], field: [...zones.field], discarded: [], freeSummoned: [] }
@@ -86,19 +133,17 @@ export function resolveFreeSummon(
 
   const { targetId, discardId } = choice
   if (options.discard === 'HAND_CARD') {
-    if (!discardId || !options.discardCandidates.includes(discardId)) throw new Error('必須選 1 張手牌棄掉')
+    if (!discardId || !zones.hand.includes(discardId)) throw new Error('必須選 1 張手牌棄掉')
     if (discardId === targetId) throw new Error('棄掉的牌和免費召喚的牌不能是同一張')
   } else if (discardId) {
     throw new Error('這張牌棄掉的是自己，不用選手牌')
   }
-  if (!options.targets.includes(targetId)) throw new Error('不能免費召喚這張牌')
-
-  const discarded = options.discard === 'SELF' ? summonedId : discardId!
-  const next: SummonZones = {
-    hand: zones.hand.filter(id => id !== targetId && id !== discarded),
-    field: [...zones.field.filter(id => id !== discarded), targetId],
+  if (!freeSummonTargets(summonedId, zones, maxField, cardOf, discardId).includes(targetId)) {
+    throw new Error('不能免費召喚這張牌')
   }
-  const chained = resolveFreeSummon(targetId, next, maxField, cardOf, choice.then)
+
+  const discarded = discardId ?? summonedId
+  const chained = resolveFreeSummon(targetId, afterFreeSummon(summonedId, zones, choice), maxField, cardOf, choice.then)
   return {
     hand: chained.hand,
     field: chained.field,

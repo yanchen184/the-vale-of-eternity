@@ -148,17 +148,30 @@ test('UI-7 兩人只靠畫面打完 10 回合，結束畫面的名次與分數�
   await Promise.all(pages.map(page => page.context().close()))
 })
 
-test('UI-3 缺口：首頁「創建遊戲」走舊版資料格式，被資料庫規則拒絕，停在首頁', async ({ browser }) => {
-  const page = await openPlayer(browser)
-  await page.goto('')
-  await page.getByTestId('create-game-btn').click()
-  await page.getByTestId('player-name-input').fill('甲')
-  await page.getByRole('button', { name: '創建', exact: true }).click()
-  await expect(page.getByText('創建房間失敗')).toBeVisible()
-  await expect(page).toHaveURL(/the-vale-of-eternity\/?$/)
-  await expect(page.getByTestId('create-game-btn')).toBeVisible()
-  await shot(page, 'home-create')
-  await page.context().close()
+test('UI-3 首頁「創建遊戲」「加入遊戲」：建房進等待室，第二人以房號加入，開局進選牌', async ({ browser }) => {
+  const [host, guest] = await Promise.all([openPlayer(browser), openPlayer(browser)])
+  await host.goto('')
+  await host.getByTestId('create-game-btn').click()
+  await host.getByTestId('player-name-input').fill('甲')
+  await host.getByRole('button', { name: '創建', exact: true }).click()
+  await expect(host).toHaveURL(/\/multiplayer\/[^/]+$/)
+  await expect(host.getByTestId('waiting-room')).toBeVisible()
+  const roomCode = (await host.getByTestId('waiting-room').innerText()).match(/\d{6}/)![0]
+  await shot(host, 'home-create')
+
+  await guest.goto('')
+  await guest.getByTestId('join-game-btn').click()
+  await guest.getByTestId('player-name-input').fill('乙')
+  await guest.getByTestId('room-code-input').fill(roomCode)
+  await guest.getByRole('button', { name: '加入', exact: true }).click()
+  await expect(guest).toHaveURL(new RegExp(`/multiplayer/${gameIdOf(host)}$`))
+  await expect(host.getByTestId('waiting-player-1')).toContainText('乙')
+
+  await host.getByTestId('start-game-btn').click()
+  for (const page of [host, guest]) await expect(page.getByTestId('hunting-phase')).toBeVisible()
+  const room = await fetchRoom(host.request, gameIdOf(host))
+  expect([room.status, room.playerIds.map(id => room.players[id].name)]).toEqual(['HUNTING', ['甲', '乙']])
+  await Promise.all([host.context().close(), guest.context().close()])
 })
 
 test('UI-4 場上沒牌時結束回合，正常進結算再進第 2 回合', async ({ browser }) => {

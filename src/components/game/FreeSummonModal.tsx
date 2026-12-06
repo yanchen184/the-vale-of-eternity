@@ -3,7 +3,9 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { getCardImagePath } from '@/lib/card-images'
 import {
+  afterFreeSummon,
   freeSummonOptions,
+  freeSummonTargets,
   type FreeSummonCard,
   type FreeSummonChoice,
   type SummonZones,
@@ -51,19 +53,14 @@ function FreeSummonSteps({ request, cardOf, viewOf, onConfirm, onCancel }: FreeS
   if (!options) return null
 
   const needsDiscard = options.discard === 'HAND_CARD' && !discardId
-  const candidates = needsDiscard ? options.discardCandidates : options.targets.filter(id => id !== discardId)
+  const candidates = needsDiscard
+    ? options.discardCandidates
+    : freeSummonTargets(step.summonedId, step.zones, request.maxField, cardOf, discardId)
   const summonedName = viewOf(step.summonedId)?.nameTw ?? ''
 
   const pickTarget = (targetId: string) => {
     const nextPicks = [...picks, { targetId, discardId }]
-    const discarded = discardId ?? step.summonedId
-    const next: Step = {
-      summonedId: targetId,
-      zones: {
-        hand: step.zones.hand.filter(id => id !== targetId && id !== discarded),
-        field: [...step.zones.field.filter(id => id !== discarded), targetId],
-      },
-    }
+    const next: Step = { summonedId: targetId, zones: afterFreeSummon(step.summonedId, step.zones, { targetId, discardId }) }
     if (freeSummonOptions(next.summonedId, next.zones, request.maxField, cardOf)) {
       setPicks(nextPicks)
       setStep(next)

@@ -165,6 +165,25 @@ describe('免費召喚', () => {
     expect(player.hand).toContain(dragon)
     expect(player.stones).toMatchObject({ ONE: 2 })
   })
+
+  it('FREE-6 幼年森靈 E001 免費召喚龍蛋 D001 但手牌沒有龍卡：拒絕且不改狀態；手牌只剩兩張龍蛋時不能召喚', async () => {
+    const { gameId, card: spirit } = await arrangeSummon([], 'E001', {})
+    const [egg, fire] = await withHand(gameId, spirit, ['D001', 'F001'])
+    await expect(service.tameCard(gameId, 'p0', spirit, { targetId: egg, discardId: fire })).rejects.toThrow('不能免費召喚')
+    const player = await readPlayer(gameId, 'p0')
+    expect([player.hand, player.field ?? []]).toEqual([[spirit, egg, fire], []])
+
+    const eggs = await arrangeSummon([], 'E001', {})
+    const [first, second] = await Promise.all([instanceOf(eggs.gameId, 'D001'), instanceOf(eggs.gameId, 'D002')])
+    await arrange(eggs.gameId, {
+      'players/p0/hand': [eggs.card, first, second],
+      [`cards/${second}/cardId`]: 'D001',
+      [`cards/${first}/ownerId`]: 'p0',
+      [`cards/${second}/ownerId`]: 'p0',
+    })
+    await expect(service.tameCard(eggs.gameId, 'p0', eggs.card)).rejects.toThrow('不能召喚這張牌')
+    expect((await readPlayer(eggs.gameId, 'p0')).hand).toEqual([eggs.card, first, second])
+  })
 })
 
 describe('並發召喚', () => {
