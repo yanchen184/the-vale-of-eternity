@@ -68,7 +68,8 @@ import {
 import { FreeSummonModal, type FreeSummonRequest } from '@/components/game/FreeSummonModal'
 import { ChoiceEffectModal, type ChoiceEffectRequest } from '@/components/game/ChoiceEffectModal'
 import {
-  CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, choicePrompt, instantChoiceAvailable, type EffectChoice,
+  CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, COPY_CARD_IDS, choicePrompt, copiedChoicePrompt, instantChoiceAvailable,
+  type ChoiceContext, type EffectChoice,
 } from '@/lib/choice-effects'
 import { choiceCardLookup, playerChoiceContext, type ChoiceGameState } from '@/services/multiplayer-game'
 import { DLC_CARDS_BY_ID } from '@/data/dlc-cards'
@@ -274,7 +275,7 @@ export function MultiplayerGame() {
   const [freeSummonRequest, setFreeSummonRequest] = useState<FreeSummonRequest | null>(null)
   const [choiceRequest, setChoiceRequest] = useState<ChoiceEffectRequest | null>(null)
   /** 等玩家選完即時效果才送出的召喚 */
-  const [pendingSummon, setPendingSummon] = useState<{ cardInstanceId: string; freeSummon?: FreeSummonChoice } | null>(null)
+  const [pendingSummon, setPendingSummon] = useState<{ cardInstanceId: string; freeSummon?: FreeSummonChoice; ctx: ChoiceContext } | null>(null)
 
   // Artifact action UI state (v6.15.0)
   const [showArtifactEffectModal, setShowArtifactEffectModal] = useState(false)
@@ -995,11 +996,11 @@ export function MultiplayerGame() {
         if (lastCardId && CHOICE_INSTANT_CARD_IDS.includes(lastCardId)) {
           const ctx = playerChoiceContext(choiceGame, playerId, end.lastId, end.zones)
           const prompt = ctx && choicePrompt(lastCardId, ctx)
-          if (!prompt) {
+          if (!ctx || !prompt) {
             setError('目前無法完整執行這張牌的效果')
             return
           }
-          setPendingSummon({ cardInstanceId, freeSummon })
+          setPendingSummon({ cardInstanceId, freeSummon, ctx })
           setChoiceRequest({ cardInstanceId: end.lastId, cardName: cardNameOf(end.lastId), phase: 'summon', prompt })
           return
         }
@@ -1532,15 +1533,28 @@ export function MultiplayerGame() {
       const request = choiceRequest
       setChoiceRequest(null)
       if (!request) return
+      const finalChoice = request.copyOf ? { ...request.copyOf.parentChoice, copy: choice } : choice
+      const cardId = cards[request.cardInstanceId]?.cardId ?? ''
+      const ctx = request.phase === 'resolution'
+        ? choiceGame && playerId && playerChoiceContext(choiceGame, playerId, request.cardInstanceId)
+        : pendingSummon?.ctx
+      const targetId = choice.cardIds?.[0]
+      const copyPrompt = !request.copyOf && ctx && targetId && COPY_CARD_IDS.includes(cardId)
+        ? copiedChoicePrompt(cardId, ctx, targetId)
+        : null
+      if (copyPrompt && targetId) {
+        setChoiceRequest({ ...request, prompt: copyPrompt, copyOf: { parentChoice: choice, cardName: cardNameOf(targetId) } })
+        return
+      }
       if (request.phase === 'resolution') {
-        void handleResolutionConfirm(choice)
+        void handleResolutionConfirm(finalChoice)
         return
       }
       const summon = pendingSummon
       setPendingSummon(null)
-      if (summon) void handleTameCard(summon.cardInstanceId, summon.freeSummon, { [request.cardInstanceId]: choice })
+      if (summon) void handleTameCard(summon.cardInstanceId, summon.freeSummon, { [request.cardInstanceId]: finalChoice })
     },
-    [choiceRequest, pendingSummon, handleResolutionConfirm, handleTameCard]
+    [choiceRequest, pendingSummon, handleResolutionConfirm, handleTameCard, cards, choiceGame, playerId, cardNameOf]
   )
 
   const handleChoiceCancel = useCallback(() => {

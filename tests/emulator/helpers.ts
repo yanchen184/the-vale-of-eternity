@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { get, onValue, ref, update } from 'firebase/database'
 import { actAs, adminDatabase, database } from './firebase'
 import { multiplayerGameService as service, playerChoiceContext, type ChoiceGameState, type GameRoom } from '@/services/multiplayer-game'
-import { CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, choicePrompt, type ChoiceContext, type EffectChoice } from '@/lib/choice-effects'
+import { CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, COPY_CARD_IDS, choicePrompt, copiedChoicePrompt, type ChoiceContext, type EffectChoice } from '@/lib/choice-effects'
 import { getBaseCardById } from '@/data/cards'
 import { excessStones, stoneLimit } from '@/lib/card-rules'
 import { StoneType, type CardTemplate } from '@/types/cards'
@@ -111,7 +111,13 @@ export function firstChoice(cardId: string, ctx: ChoiceContext | null): EffectCh
   const prompt = ctx && choicePrompt(cardId, ctx)
   if (!prompt) return undefined
   switch (prompt.kind) {
-    case 'cards': return { cardIds: prompt.targets.slice(0, prompt.min).map(c => c.instanceId) }
+    case 'cards': {
+      const cardIds = prompt.targets.slice(0, prompt.min).map(c => c.instanceId)
+      if (!COPY_CARD_IDS.includes(cardId) || cardIds.length === 0) return { cardIds }
+      const copy = copiedChoicePrompt(cardId, ctx, cardIds[0]) && firstChoice(
+        ctx.field.find(c => c.instanceId === cardIds[0])!.cardId, ctx)
+      return copy ? { cardIds, copy } : { cardIds }
+    }
     case 'player': return { targetPlayerId: prompt.players[0].playerId }
     case 'option': return prompt.count === 1 ? { option: prompt.options[0] } : { options: prompt.options.slice(0, 2) }
   }

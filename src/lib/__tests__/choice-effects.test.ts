@@ -3,7 +3,7 @@ import { Element, StoneType } from '@/types/cards'
 import { CARDS_WITH_ACTIVE_EFFECT, INSTANT_EFFECT_CARD_IDS, UNIMPLEMENTED_EFFECTS } from '@/lib/card-scoring'
 import {
   CARD_CHOICE_SPECS, CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, choiceEffectAvailable, choicePrompt,
-  instantChoiceAvailable, normalizeChoice, normalizeChoices, resolveChoiceEffect, zoneChoiceContext,
+  copiedChoicePrompt, instantChoiceAvailable, normalizeChoice, normalizeChoices, resolveChoiceEffect, zoneChoiceContext,
   type ChoiceCard, type ChoiceContext,
 } from '@/lib/choice-effects'
 
@@ -146,7 +146,67 @@ describe('選項類效果', () => {
   })
 })
 
+describe('複製類效果', () => {
+  const genie = card('self', 'A008', Element.WIND, 5)
+  const scorch = card('self', 'D008', Element.DRAGON, 9)
+  const w008 = card('w8', 'W008', Element.WATER, 2)
+  const f002 = card('f2', 'F002', Element.FIRE, 1)
+  const f009 = card('f9', 'F009', Element.FIRE, 3)
+  const e010 = card('e10', 'E010', Element.EARTH, 3)
+  const e005 = card('e5', 'E005', Element.EARTH, 2)
+  const w011 = card('w11', 'W011', Element.WATER, 9)
+  const otherGenie = card('a8', 'A008', Element.WIND, 5)
+  const handCard = card('h1', 'F007', Element.FIRE, 5)
+
+  it('A008 只能複製其他可發動的結算效果，不含自己與其他高階精靈', () => {
+    const c = ctx({ self: genie, field: [genie, w008, f002, f009, otherGenie, e005] })
+    expect(choicePrompt('A008', c)).toMatchObject({ kind: 'cards', source: 'field', min: 1, max: 1, targets: [w008, f002] })
+    const result = resolveChoiceEffect('A008', c, { cardIds: ['w8'] })
+    expect([result.outcome.stones.THREE, result.outcome.details[0]]).toEqual([1, '複製W008的效果'])
+    expect(() => resolveChoiceEffect('A008', c, { cardIds: ['f9'] })).toThrow('不符合效果條件')
+    expect(() => resolveChoiceEffect('A008', c, { cardIds: ['w8'], copy: { cardIds: [] } })).toThrow('不需要再選擇')
+    expect(choiceEffectAvailable('A008', ctx({ self: genie, field: [genie, otherGenie] }))).toBe(false)
+  })
+
+  it('A008 複製收回效果時收回的是高階精靈自己', () => {
+    const c = ctx({ self: genie, field: [genie, f002] })
+    expect(resolveChoiceEffect('A008', c, { cardIds: ['f2'] }).recoverFromField).toEqual(['self'])
+  })
+
+  it('A008 複製需要選擇的結算效果時，要一併給被複製效果的選擇', () => {
+    const c = ctx({ self: genie, field: [genie, e010], hand: [handCard] })
+    expect(copiedChoicePrompt('A008', c, 'e10')).toMatchObject({ kind: 'cards', source: 'hand', targets: [handCard] })
+    expect(copiedChoicePrompt('A008', c, 'missing')).toBeNull()
+    const result = resolveChoiceEffect('A008', c, { cardIds: ['e10'], copy: { cardIds: ['h1'] } })
+    expect([result.discardFromHand, result.outcome.stones.SIX]).toEqual([['h1'], 1])
+    expect(() => resolveChoiceEffect('A008', c, { cardIds: ['e10'] })).toThrow()
+  })
+
+  it('D008 複製其他牌的即時效果；需要選擇的即時效果要一併給選擇', () => {
+    const auto = ctx({ self: scorch, field: [scorch, f002] })
+    expect(resolveChoiceEffect('D008', auto, { cardIds: ['f2'] }).outcome.stones.ONE).toBe(2)
+    const nested = ctx({ self: scorch, field: [scorch, e005], hand: [handCard] })
+    expect(copiedChoicePrompt('D008', nested, 'e5')).toMatchObject({ kind: 'cards', source: 'hand' })
+    expect(resolveChoiceEffect('D008', nested, { cardIds: ['e5'], copy: { cardIds: ['h1'] } }).outcome.scoreDelta).toBe(5)
+  })
+
+  it('D008 場上只有無法複製的即時效果時照常召喚、沒有效果；沒有即時效果的牌時不能召喚', () => {
+    const onlyUncopyable = ctx({ self: scorch, field: [scorch, w011] })
+    expect(choiceEffectAvailable('D008', onlyUncopyable)).toBe(true)
+    expect(choicePrompt('D008', onlyUncopyable)).toEqual({ kind: 'cards', source: 'field', targets: [], min: 0, max: 0 })
+    expect(resolveChoiceEffect('D008', onlyUncopyable, {}).outcome.scoreDelta).toBe(0)
+    expect(() => resolveChoiceEffect('D008', onlyUncopyable, { cardIds: ['w11'] })).toThrow('不符合效果條件')
+    expect(choiceEffectAvailable('D008', ctx({ self: scorch, field: [scorch, w008] }))).toBe(false)
+  })
+})
+
 describe('外部輸入整理', () => {
+  it('normalizeChoice 只接受一層 copy', () => {
+    expect(normalizeChoice({ cardIds: ['a'], copy: { cardIds: ['b'] } })).toEqual({ cardIds: ['a'], copy: { cardIds: ['b'] } })
+    expect(() => normalizeChoice({ copy: { copy: {} } })).toThrow('選擇格式不正確')
+    expect(() => normalizeChoice({ copy: 'x' })).toThrow('選擇格式不正確')
+  })
+
   it('normalizeChoice 接受 null、去掉 null 欄位、拒絕錯誤型別與過長陣列', () => {
     expect(normalizeChoice(null)).toBeUndefined()
     expect(normalizeChoice({ option: 'A', options: null, cardIds: ['x'], targetPlayerId: null })).toEqual({ option: 'A', cardIds: ['x'] })

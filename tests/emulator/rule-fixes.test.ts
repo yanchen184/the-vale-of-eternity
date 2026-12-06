@@ -189,13 +189,14 @@ describe('免費召喚', () => {
   })
 
   it('FREE-5 免費召喚上場、沒有自動即時效果的牌同回合收回手牌，不退石頭', async () => {
-    const { gameId, card: egg } = await arrangeSummon([], 'D001', { ONE: 4 })
-    const [dragon] = await withHand(gameId, egg, ['D008'])
-    await service.tameCard(gameId, 'p0', egg, { targetId: dragon })
+    const { gameId, card: spirit } = await arrangeSummon([], 'E001', { ONE: 1 })
+    const [hestia, discard] = await withHand(gameId, spirit, ['F001', 'A002'])
+    await service.tameCard(gameId, 'p0', spirit, { targetId: hestia, discardId: discard })
 
-    await service.returnCardToHand(gameId, 'p0', dragon)
+    await service.returnCardToHand(gameId, 'p0', hestia)
     const player = await readPlayer(gameId, 'p0')
-    expect(player.hand).toContain(dragon)
+    expect(player.hand).toContain(hestia)
+    expect(player.field).toEqual([spirit])
     expect(player.stones).toMatchObject({ ONE: 1 })
   })
 

@@ -4,7 +4,17 @@
  */
 import { Element, StoneType } from '@/types/cards'
 import type { StoneCounts } from '@/lib/stone-payment'
-import { INSTANT_EFFECT_CARD_IDS, type EffectOutcome, type ScoringCard } from '@/lib/card-scoring'
+import {
+  AUTO_ACTIVE_CARD_IDS,
+  AUTO_INSTANT_CARD_IDS,
+  INSTANT_EFFECT_CARD_IDS,
+  RECOVER_CARD_IDS,
+  activeEffect,
+  instantEffect,
+  type EffectOutcome,
+  type ScoringCard,
+  type ScoringPlayer,
+} from '@/lib/card-scoring'
 
 export interface ChoiceCard extends ScoringCard {
   instanceId: string
@@ -29,6 +39,8 @@ export interface EffectChoice {
   options?: string[]
   cardIds?: string[]
   targetPlayerId?: string
+  /** 高階精靈、焦炎龍複製的效果本身需要選擇時的選擇 */
+  copy?: EffectChoice
 }
 
 export interface ChoiceResult {
@@ -78,6 +90,34 @@ const BASILISK: Readonly<Record<string, { lose: number; stone: StoneType }>> = {
 const hasInstant = (card: ChoiceCard) => INSTANT_EFFECT_CARD_IDS.includes(card.cardId)
 const isOther = (card: ChoiceCard, ctx: ChoiceContext) => card.instanceId !== ctx.self.instanceId
 
+const scoringPlayerOf = (ctx: ChoiceContext): ScoringPlayer =>
+  ({ field: ctx.field, handCount: ctx.hand.length, stones: ctx.stones, score: ctx.score })
+const opponentScores = (ctx: ChoiceContext) => ctx.opponents.map(o => o.score)
+
+/**
+ * 焦炎龍不複製的即時效果：免費召喚（E001、D001）、精靈（A005）、指定玩家棄牌（W011、D003–D006）
+ * 的效果尚未完整實作，焦炎龍本身不複製。
+ */
+export const UNCOPYABLE_INSTANT_CARD_IDS: readonly string[] = ['E001', 'D001', 'A005', 'W011', 'D003', 'D004', 'D005', 'D006', 'D008']
+
+/** 高階精靈能複製的場上另一張牌的結算效果：要能由高階精靈完整執行，不複製另一張高階精靈。 */
+function copyableActive(card: ChoiceCard, ctx: ChoiceContext): boolean {
+  if (!isOther(card, ctx) || card.cardId === 'A008') return false
+  if (RECOVER_CARD_IDS.includes(card.cardId)) return true
+  if (CHOICE_ACTIVE_CARD_IDS.includes(card.cardId)) return choiceEffectAvailable(card.cardId, ctx)
+  return AUTO_ACTIVE_CARD_IDS.includes(card.cardId) && activeEffect(card.cardId, scoringPlayerOf(ctx), opponentScores(ctx)) !== null
+}
+
+/** 焦炎龍能複製的場上另一張牌的即時效果。 */
+function copyableInstant(card: ChoiceCard, ctx: ChoiceContext): boolean {
+  if (!isOther(card, ctx) || UNCOPYABLE_INSTANT_CARD_IDS.includes(card.cardId)) return false
+  if (CHOICE_INSTANT_CARD_IDS.includes(card.cardId)) return choiceEffectAvailable(card.cardId, ctx)
+  return AUTO_INSTANT_CARD_IDS.includes(card.cardId)
+}
+
+const hasUncopyableInstant = (ctx: ChoiceContext) =>
+  ctx.field.some(card => isOther(card, ctx) && UNCOPYABLE_INSTANT_CARD_IDS.includes(card.cardId))
+
 export const CARD_CHOICE_SPECS: Readonly<Record<string, CardChoiceSpec>> = {
   F013: { source: 'field', min: 1, max: 1, eligible: card => card.cost <= 2 && hasInstant(card) },
   F014: { source: 'field', min: 1, max: 1, eligible: card => card.element === Element.FIRE && hasInstant(card) },
@@ -86,12 +126,16 @@ export const CARD_CHOICE_SPECS: Readonly<Record<string, CardChoiceSpec>> = {
   E011: { source: 'field', min: 0, max: 3, eligible: isOther },
   E012: { source: 'discard', min: 1, max: 1, eligible: card => card.element === Element.EARTH },
   D007: { source: 'field', min: 1, max: 1, eligible: isOther },
+  A008: { source: 'field', min: 1, max: 1, eligible: copyableActive },
+  D008: { source: 'field', min: 1, max: 1, eligible: copyableInstant },
 }
 
 /** 召喚時要玩家選擇的即時效果 */
-export const CHOICE_INSTANT_CARD_IDS: readonly string[] = ['W010', 'E005', 'E011', 'D007']
+export const CHOICE_INSTANT_CARD_IDS: readonly string[] = ['W010', 'E005', 'E011', 'D007', 'D008']
 /** 結算時要玩家選擇的結算效果 */
-export const CHOICE_ACTIVE_CARD_IDS: readonly string[] = ['F013', 'F014', 'W007', 'E003', 'E007', 'E010', 'E012']
+export const CHOICE_ACTIVE_CARD_IDS: readonly string[] = ['F013', 'F014', 'W007', 'E003', 'E007', 'E010', 'E012', 'A008']
+/** 複製別張牌效果的牌 */
+export const COPY_CARD_IDS: readonly string[] = ['A008', 'D008']
 
 const STONE_NAMES: Readonly<Partial<Record<StoneType, string>>> = {
   [StoneType.ONE]: '1 點石',
@@ -115,6 +159,7 @@ export function choiceTargets(cardId: string, ctx: ChoiceContext): ChoiceCard[] 
 
 /** 效果能否完整執行；不能時即時效果的牌不能召喚、結算效果不能發動。 */
 export function choiceEffectAvailable(cardId: string, ctx: ChoiceContext): boolean {
+  if (cardId === 'D008' && hasUncopyableInstant(ctx)) return true
   const spec = CARD_CHOICE_SPECS[cardId]
   if (spec) return choiceTargets(cardId, ctx).length >= spec.min
   switch (cardId) {
@@ -178,7 +223,12 @@ export type ChoicePrompt =
 export function choicePrompt(cardId: string, ctx: ChoiceContext): ChoicePrompt | null {
   if (!choiceEffectAvailable(cardId, ctx)) return null
   const spec = CARD_CHOICE_SPECS[cardId]
-  if (spec) return { kind: 'cards', source: spec.source, targets: choiceTargets(cardId, ctx), min: spec.min, max: spec.max }
+  if (spec) {
+    const targets = choiceTargets(cardId, ctx)
+    return targets.length === 0
+      ? { kind: 'cards', source: spec.source, targets, min: 0, max: 0 }
+      : { kind: 'cards', source: spec.source, targets, min: spec.min, max: spec.max }
+  }
   switch (cardId) {
     case 'W007': {
       const options = SNAIL_OPTIONS.filter(o =>
@@ -190,6 +240,18 @@ export function choicePrompt(cardId: string, ctx: ChoiceContext): ChoicePrompt |
     case 'E003': return { kind: 'player', players: [...ctx.opponents] }
     default: return null
   }
+}
+
+/** 複製的效果本身需要選擇的牌：高階精靈複製結算效果、焦炎龍複製即時效果。 */
+function nestedChoiceIds(cardId: string): readonly string[] {
+  return cardId === 'A008' ? CHOICE_ACTIVE_CARD_IDS : CHOICE_INSTANT_CARD_IDS
+}
+
+/** 高階精靈、焦炎龍選定複製目標後，複製的效果還要玩家做的選擇；不需要時回傳 null。 */
+export function copiedChoicePrompt(cardId: string, ctx: ChoiceContext, targetInstanceId: string): ChoicePrompt | null {
+  const target = choiceTargets(cardId, ctx).find(card => card.instanceId === targetInstanceId)
+  if (!target || !nestedChoiceIds(cardId).includes(target.cardId)) return null
+  return choicePrompt(target.cardId, ctx)
 }
 
 class Builder {
@@ -282,11 +344,14 @@ function optionalStrings(value: unknown): string[] | undefined {
   return [...value]
 }
 
-/** 把外部傳入的選擇整理成 EffectChoice；格式不對時拋錯。 */
-export function normalizeChoice(raw: unknown): EffectChoice | undefined {
+/** 把外部傳入的選擇整理成 EffectChoice；格式不對時拋錯。copy 只允許一層。 */
+export function normalizeChoice(raw: unknown, nested = false): EffectChoice | undefined {
   if (raw === undefined || raw === null) return undefined
   if (!isPlainObject(raw)) throw new Error('選擇格式不正確')
+  if (nested && raw.copy !== undefined && raw.copy !== null) throw new Error('選擇格式不正確')
   const choice: EffectChoice = {}
+  const copy = nested ? undefined : normalizeChoice(raw.copy, true)
+  if (copy !== undefined) choice.copy = copy
   const option = optionalString(raw.option)
   const options = optionalStrings(raw.options)
   const cardIds = optionalStrings(raw.cardIds)
@@ -308,6 +373,36 @@ export function normalizeChoices(raw: unknown): Record<string, EffectChoice> {
     if (choice) result[id] = choice
   }
   return result
+}
+
+const withLeadingDetail = (result: ChoiceResult, detail: string): ChoiceResult =>
+  ({ ...result, outcome: { ...result.outcome, details: [detail, ...result.outcome.details] } })
+
+/**
+ * 高階精靈複製結算效果、焦炎龍複製即時效果，由這張牌執行：
+ * 複製到收回效果時收回的是這張牌，複製到天狗、波瑞阿斯時移動的也是這張牌。
+ */
+function resolveCopy(cardId: string, ctx: ChoiceContext, choice: EffectChoice): ChoiceResult {
+  const b = new Builder(ctx.stones)
+  if (choiceTargets(cardId, ctx).length === 0) {
+    if ((choice.cardIds ?? []).length > 0 || choice.copy) throw new Error('選擇的牌不符合效果條件')
+    return b.build()
+  }
+  const [target] = pickCards(cardId, ctx, choice)
+  const label = `複製${target.name}的效果`
+  if (nestedChoiceIds(cardId).includes(target.cardId)) {
+    return withLeadingDetail(resolveChoiceEffect(target.cardId, ctx, choice.copy), label)
+  }
+  if (choice.copy) throw new Error('這個效果不需要再選擇')
+  if (cardId === 'A008' && RECOVER_CARD_IDS.includes(target.cardId)) {
+    return b.move('recoverFromField', [ctx.self.instanceId], `${label}：收回${ctx.self.name}`).build()
+  }
+  const player = scoringPlayerOf(ctx)
+  const outcome = cardId === 'A008'
+    ? activeEffect(target.cardId, player, opponentScores(ctx))
+    : instantEffect(target.cardId, player)
+  if (!outcome) throw new Error('目前無法完整執行這張牌的效果')
+  return withLeadingDetail({ ...b.build(), outcome }, label)
 }
 
 /** 驗證選擇並算出效果結果；選擇不合法或效果無法執行時拋錯。 */
@@ -373,6 +468,9 @@ export function resolveChoiceEffect(cardId: string, ctx: ChoiceContext, choice: 
       const cards = pickCards(cardId, ctx, c)
       return b.move('recoverFromField', cards.map(x => x.instanceId), `收回 ${names(cards)}`).score(cards[0].cost).build()
     }
+    case 'A008':
+    case 'D008':
+      return resolveCopy(cardId, ctx, c)
     default:
       throw new Error('這張牌沒有需要選擇的效果')
   }

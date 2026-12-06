@@ -31,7 +31,7 @@ async function arrangeSummon(fieldCardIds: string[], handCardIds: string[], ston
 /** p0 場上放 p0CardId 後兩人都結束行動，進入結算且輪到 p0。 */
 async function arrangeResolution(
   p0CardId: string,
-  values: Record<string, unknown> | ((gameId: string) => Promise<Record<string, unknown>>) = {},
+  values: Record<string, unknown> | ((gameId: string, card: string) => Promise<Record<string, unknown>>) = {},
 ) {
   const gameId = await startRoom(2)
   await finishHunting(gameId)
@@ -41,7 +41,7 @@ async function arrangeResolution(
     'players/p1/field': null,
     [`cards/${card}/location`]: 'FIELD',
     [`cards/${card}/ownerId`]: 'p0',
-    ...(typeof values === 'function' ? await values(gameId) : values),
+    ...(typeof values === 'function' ? await values(gameId, card) : values),
   })
   await service.passTurn(gameId, 'p0')
   await service.passTurn(gameId, 'p1')
@@ -96,6 +96,22 @@ describe('召喚時選擇的即時效果', () => {
     await expect(service.tameCard(gameId, 'p0', e005, undefined, { [e005]: { cardIds: f007 } as never })).rejects.toThrow('選擇格式不正確')
     expect((await readPlayer(gameId, 'p0')).hand).toEqual([e005, f007])
   })
+
+  it('CHOICE-9 D008 複製場上 E005 的即時效果並再選要棄的手牌；場上沒有即時效果牌時不能召喚', async () => {
+    const lonely = await arrangeSummon([], ['D008'], { THREE: 1, SIX: 1 })
+    await expect(service.tameCard(lonely.gameId, 'p0', lonely.hand[0])).rejects.toThrow('無法完整執行')
+    expect((await readPlayer(lonely.gameId, 'p0')).hand).toEqual(lonely.hand)
+
+    const { gameId, field: [e005], hand: [d008, f007] } = await arrangeSummon(['E005'], ['D008', 'F007'], { THREE: 1, SIX: 1 })
+    const { score } = await readPlayer(gameId, 'p0')
+    await expect(service.tameCard(gameId, 'p0', d008, undefined, { [d008]: { cardIds: [e005] } })).rejects.toThrow()
+    expect((await readPlayer(gameId, 'p0')).hand).toEqual([d008, f007])
+
+    await service.tameCard(gameId, 'p0', d008, undefined, { [d008]: { cardIds: [e005], copy: { cardIds: [f007] } } })
+    const player = await readPlayer(gameId, 'p0')
+    expect([player.field, player.hand ?? [], player.score]).toEqual([[e005, d008], [], score + 2])
+    expect((await readCards(gameId)).cards[f007].location).toBe('DISCARD')
+  })
 })
 
 describe('結算時選擇的結算效果', () => {
@@ -140,5 +156,18 @@ describe('結算時選擇的結算效果', () => {
     const { gameId } = await arrangeResolution('E010', { 'players/p0/hand': null })
     expect((await readGame(gameId)).resolutionState?.pendingCards?.p0 ?? []).toEqual([])
     await service.finishResolution(gameId, 'p0')
+  })
+
+  it('CHOICE-10 A008 複製場上 W008 的結算效果得 1 顆 3 點石；選自己時拒絕', async () => {
+    let w008 = ''
+    const { gameId, card: a008 } = await arrangeResolution('A008', async (id, a008Id) => {
+      w008 = await instanceOf(id, 'W008')
+      return { 'players/p0/field': [a008Id, w008], 'players/p0/stones': { ONE: 0, THREE: 0, SIX: 0 }, [`cards/${w008}/location`]: 'FIELD', [`cards/${w008}/ownerId`]: 'p0' }
+    })
+    await expect(service.processResolutionCard(gameId, 'p0', a008, true, { cardIds: [a008] })).rejects.toThrow('不符合效果條件')
+    expect((await readPlayer(gameId, 'p0')).stones.THREE).toBe(0)
+
+    await service.processResolutionCard(gameId, 'p0', a008, true, { cardIds: [w008] })
+    expect((await readPlayer(gameId, 'p0')).stones.THREE).toBe(1)
   })
 })

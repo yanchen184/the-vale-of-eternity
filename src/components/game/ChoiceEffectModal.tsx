@@ -11,6 +11,8 @@ export interface ChoiceEffectRequest {
   /** 召喚時的即時效果或結算時的結算效果 */
   phase: 'summon' | 'resolution'
   prompt: ChoicePrompt
+  /** 高階精靈、焦炎龍的第二步：已選好的複製目標，以及被複製的牌名 */
+  copyOf?: { parentChoice: EffectChoice; cardName: string }
 }
 
 export interface ChoiceEffectModalProps {
@@ -25,6 +27,7 @@ const SOURCE_TEXT = { hand: '手牌', field: '場上', discard: '棄牌堆' } as
 function promptText(prompt: ChoicePrompt): string {
   switch (prompt.kind) {
     case 'cards': {
+      if (prompt.max === 0) return '沒有可複製的效果，確認後直接召喚'
       const count = prompt.min === prompt.max ? `${prompt.min}` : `${prompt.min} 到 ${prompt.max}`
       return `從${SOURCE_TEXT[prompt.source]}選 ${count} 張牌`
     }
@@ -99,9 +102,10 @@ function ChoiceSteps({ request, playerNameOf, onConfirm, onCancel }: ChoiceEffec
           }))
 
   return (
-    <div className="flex flex-col gap-5 py-2" data-testid="choice-effect-modal">
+    <div className="flex flex-col gap-5 py-2" data-testid="choice-effect-modal" data-step={request.copyOf ? 'copy' : 'pick'}>
       <h2 className="text-lg font-semibold text-amber-300 text-center">
         {request.cardName}・{request.phase === 'summon' ? '即時效果' : '結算效果'}
+        {request.copyOf && `（複製${request.copyOf.cardName}）`}
       </h2>
       <p className="text-slate-200 text-center">{promptText(prompt)}</p>
       <div className="flex flex-wrap justify-center gap-3">
@@ -147,7 +151,7 @@ export function ChoiceEffectModal(props: ChoiceEffectModalProps) {
       showCloseButton={false}
       className="bg-slate-900/95 border-amber-500/50"
     >
-      {request && <ChoiceSteps key={`${request.phase}-${request.cardInstanceId}`} {...props} request={request} />}
+      {request && <ChoiceSteps key={`${request.phase}-${request.cardInstanceId}-${request.copyOf ? 'copy' : 'pick'}`} {...props} request={request} />}
     </Modal>
   )
 }

@@ -199,8 +199,12 @@ export async function resolveChoice(page: Page, timeout = 1500): Promise<boolean
   if (!shown) return false
   const confirm = modal.getByTestId('choice-confirm')
   const options = modal.locator('[data-testid^="choice-option-"]')
-  for (let i = 0; i < (await options.count()) && !(await confirm.isEnabled()); i++) await options.nth(i).click()
-  await confirm.click()
+  const copyStep = page.locator('[data-testid="choice-effect-modal"][data-step="copy"]')
+  for (let step = 0; step < 2; step++) {
+    for (let i = 0; i < (await options.count()) && !(await confirm.isEnabled()); i++) await options.nth(i).click()
+    await confirm.click()
+    if (step > 0 || !(await copyStep.waitFor({ state: 'visible', timeout: 1000 }).then(() => true, () => false))) break
+  }
   await expect(modal).toBeHidden()
   return true
 }
