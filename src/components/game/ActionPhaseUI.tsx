@@ -29,8 +29,6 @@ export interface ActionPhaseUIProps {
   onHandCardDiscard: (cardId: string) => void
   onCardReturn: (playerId: string, cardId: string) => void
   onCardDiscard: (playerId: string, cardId: string) => void
-  onScoreAdjust: (playerId: string, score: number) => void
-  onFlipToggle: (playerId: string) => void
   canTameCard: (cardId: string) => boolean
   resolutionMode?: boolean
   onFinishResolution?: () => void
@@ -61,8 +59,6 @@ export function ActionPhaseUI({
   onHandCardDiscard: _onHandCardDiscard,
   onCardReturn,
   onCardDiscard,
-  onScoreAdjust: _onScoreAdjust,
-  onFlipToggle: _onFlipToggle,
   canTameCard: _canTameCard,
   resolutionMode = false,
   onFinishResolution,
@@ -80,8 +76,6 @@ export function ActionPhaseUI({
   void _onCardPlay
   void _onCardSell
   void _onHandCardDiscard
-  void _onScoreAdjust
-  void _onFlipToggle
   void _canTameCard
 
   // Split players: self first, others after

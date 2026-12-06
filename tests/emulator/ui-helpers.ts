@@ -157,6 +157,9 @@ function everyFreeSummonPathCompletes(summonedId: string, zones: SummonZones, ma
   })
 }
 
+/** 天狗 A003 召喚後回牌庫頂、波瑞阿斯 A004 回手牌，不能用「離開手牌」確認召喚成功 */
+const CARDS_LEAVING_FIELD_ON_SUMMON = ['A003', 'A004']
+
 const coinValue = (stones: Record<string, number> = {}): number =>
   (stones.ONE ?? 0) + 3 * (stones.THREE ?? 0) + 6 * (stones.SIX ?? 0)
 
@@ -201,6 +204,7 @@ export async function actionTurn(page: Page, request: APIRequestContext, gameId:
   const hand = me.hand ?? []
   const field = me.field ?? []
   const affordable = hand.find(id =>
+    !CARDS_LEAVING_FIELD_ON_SUMMON.includes(room.cards[id].cardId) &&
     room.cards[id].cost <= coinValue(me.stones) &&
     everyFreeSummonPathCompletes(id, { hand: hand.filter(h => h !== id), field: [...field, id] }, room.currentRound, templateOf(room))
   )

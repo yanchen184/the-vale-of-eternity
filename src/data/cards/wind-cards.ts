@@ -21,14 +21,14 @@ import {
  */
 export const WIND_CARDS: readonly CardTemplate[] = [
   // ============================================
-  // Cost 0
+  // Cost 3
   // ============================================
   {
     id: 'A015',
     name: 'Dandelion Spirit',
     nameTw: '蒲公英精靈',
     element: Element.WIND,
-    cost: 0,
+    cost: 3,
     baseScore: 0,
     effects: [
       {
@@ -49,16 +49,12 @@ export const WIND_CARDS: readonly CardTemplate[] = [
     flavorTextTw: '隨風飄散的希望種子，帶來新的可能。',
     imageUrl: '200px-Dandelionspirit.webp',
   },
-
-  // ============================================
-  // Cost 2
-  // ============================================
   {
     id: 'A001',
     name: 'Harpy',
     nameTw: '鷹身女妖',
     element: Element.WIND,
-    cost: 2,
+    cost: 3,
     baseScore: 3,
     effects: [
       {
@@ -407,8 +403,6 @@ export const WIND_CARDS: readonly CardTemplate[] = [
  * Wind cards by cost for quick lookup
  */
 export const WIND_CARDS_BY_COST = {
-  0: WIND_CARDS.filter((card) => card.cost === 0),
-  2: WIND_CARDS.filter((card) => card.cost === 2),
   3: WIND_CARDS.filter((card) => card.cost === 3),
   4: WIND_CARDS.filter((card) => card.cost === 4),
   5: WIND_CARDS.filter((card) => card.cost === 5),

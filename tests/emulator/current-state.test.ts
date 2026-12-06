@@ -158,10 +158,11 @@ describe('行動', () => {
     expect(after.hand).toEqual(before.hand)
   })
 
-  it('ACT-6 缺口：翻面改了分數後才丟出寫入錯誤', async () => {
+  it('ACT-6 玩家不能自行改分或翻面：服務沒有這兩個方法，分數不變', async () => {
     const gameId = await startRoom(2)
-    await expect(service.togglePlayerFlip(gameId, 'p1')).rejects.toThrow('undefined')
-    expect((await readPlayer(gameId, 'p1')).score).toBe(62)
+    expect('togglePlayerFlip' in service).toBe(false)
+    expect('adjustPlayerScore' in service).toBe(false)
+    expect((await readPlayer(gameId, 'p1')).score).toBe(2)
   })
 })
 

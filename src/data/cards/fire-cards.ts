@@ -51,7 +51,7 @@ export const FIRE_CARDS: readonly CardTemplate[] = [
     name: 'Imp',
     nameTw: '小惡魔',
     element: Element.FIRE,
-    cost: 1,
+    cost: 0,
     baseScore: 2,
     effects: [
       {
@@ -79,7 +79,7 @@ export const FIRE_CARDS: readonly CardTemplate[] = [
     name: 'Succubus',
     nameTw: '魅魔',
     element: Element.FIRE,
-    cost: 1,
+    cost: 0,
     baseScore: 4,
     effects: [
       {

@@ -67,6 +67,9 @@ import { FreeSummonModal, type FreeSummonRequest } from '@/components/game/FreeS
 import { DLC_CARDS_BY_ID } from '@/data/dlc-cards'
 
 /** 與 index.css 的 .hand-panel--* 高度相同，讓固定在底部的手牌面板不蓋住可捲動內容的最後一段 */
+/** 分數軌 60 格，超過時標記翻面並從頭繞圈顯示 */
+const SCORE_TRACK_LENGTH = 60
+
 const HAND_PANEL_INSET = {
   minimized: { body: 'pb-12 lg:pb-0', main: 'lg:pb-12' },
   standard: { body: 'pb-[380px] lg:pb-0', main: 'lg:pb-[380px]' },
@@ -750,7 +753,7 @@ export function MultiplayerGame() {
       playerName: player.name,
       color: player.color || 'green',
       score: player.score ?? 0,
-      isFlipped: player.isFlipped ?? false,
+      isFlipped: (player.score ?? 0) > SCORE_TRACK_LENGTH,
     }))
   }, [players])
 
@@ -1336,32 +1339,6 @@ export function MultiplayerGame() {
       setError(err.message || 'Failed to draw card from deck')
     }
   }, [gameId, playerId, playerName, play])
-
-  const handleScoreAdjust = useCallback(
-    async (targetPlayerId: string, newScore: number) => {
-      if (!gameId) return
-
-      try {
-        await multiplayerGameService.adjustPlayerScore(gameId, targetPlayerId, newScore)
-      } catch (err: any) {
-        setError(err.message || 'Failed to adjust score')
-      }
-    },
-    [gameId]
-  )
-
-  const handleFlipToggle = useCallback(
-    async (targetPlayerId: string) => {
-      if (!gameId) return
-
-      try {
-        await multiplayerGameService.togglePlayerFlip(gameId, targetPlayerId)
-      } catch (err: any) {
-        setError(err.message || 'Failed to toggle flip state')
-      }
-    },
-    [gameId]
-  )
 
   const handleTakeCoinFromBank = useCallback(
     async (coinType: StoneType) => {
@@ -2464,8 +2441,6 @@ export function MultiplayerGame() {
                 onHandCardDiscard={handleDiscardCard}
                 onCardReturn={handleReturnCard}
                 onCardDiscard={handleDiscardFieldCard}
-                onScoreAdjust={handleScoreAdjust}
-                onFlipToggle={handleFlipToggle}
                 canTameCard={() => true}
                 onCurrentCardMoveToHand={handleMoveCurrentDrawnCardToHand}
                 onCurrentCardSell={handleSellCurrentDrawnCard}
@@ -2499,8 +2474,6 @@ export function MultiplayerGame() {
                 onHandCardDiscard={handleDiscardCard}
                 onCardReturn={handleReturnCard}
                 onCardDiscard={handleDiscardFieldCard}
-                onScoreAdjust={handleScoreAdjust}
-                onFlipToggle={handleFlipToggle}
                 canTameCard={() => false}  // Cannot tame during resolution
                 resolutionMode={true}
                 pendingResolutionCards={pendingResolutionCards}
@@ -2561,11 +2534,8 @@ export function MultiplayerGame() {
         <div className="p-6 space-y-4">
           <ScoreTrack
             players={playerScores}
-            maxScore={60}
+            maxScore={SCORE_TRACK_LENGTH}
             currentPlayerId={playerId ?? ''}
-            onScoreAdjust={handleScoreAdjust}
-            allowAdjustment={isYourTurn}
-            onFlipToggle={handleFlipToggle}
           />
           {/* Score History - Show all players' score changes */}
           <ScoreHistory

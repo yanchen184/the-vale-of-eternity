@@ -215,7 +215,7 @@ export const WATER_CARDS: readonly CardTemplate[] = [
     name: 'Yuki Onna Exalted',
     nameTw: '崇高雪女',
     element: Element.WATER,
-    cost: 4,
+    cost: 3,
     baseScore: 6,
     effects: [
       {

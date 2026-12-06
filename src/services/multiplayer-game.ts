@@ -9,9 +9,8 @@ import { ref, set, get, update, onValue, off, runTransaction, type TransactionRe
 import { database } from '@/lib/firebase'
 import { getAllBaseCards, getBaseCardById } from '@/data/cards'
 import { DLC_CARDS_BY_ID } from '@/data/dlc-cards'
-import type { CardInstance, CardTemplate, CardEffect } from '@/types/cards'
-import { CardLocation, StoneType, Element, EffectType, EffectTrigger } from '@/types/cards'
-import { effectProcessor } from './effect-processor'
+import type { CardInstance, CardTemplate } from '@/types/cards'
+import { CardLocation, StoneType, Element, EffectType } from '@/types/cards'
 import { type PlayerColor, getColorByIndex } from '@/types/player-color'
 import type { ScoreHistoryEntry } from '@/types/game'
 import { selectStonePayment, applyStonePayment, refundStonePayment, type StoneCounts } from '@/lib/stone-payment'
@@ -19,7 +18,7 @@ import { resolveFreeSummon, type FreeSummonCard, type FreeSummonChoice, type Sum
 import { countStones, effectiveSummonCost, excessStones, stoneLimit } from '@/lib/card-rules'
 import { rankFinalStandings, type FinalRankingInput, type FinalStanding } from '@/lib/final-ranking'
 import { drawCards, locationUpdatesForDraw, shouldEndGame } from './round-transition'
-import { applyOnScoreEffects } from './resolution-effects'
+import { canActivate, instantEffect, summonTriggers, activeEffect, RECOVER_CARD_IDS, type ScoringCard, type ScoringPlayer, type EffectOutcome } from '@/lib/card-scoring'
 
 // ============================================
 // CONSTANTS
@@ -282,11 +281,14 @@ export interface CardInstanceData extends Omit<CardInstance, 'effects'> {
   hasActivatedEffect?: boolean
   /** 召喚時付出的石頭；同回合撤銷召喚時退還 */
   summonPayment?: SummonPayment | null
+  /** 召喚時已結算過即時效果或場上永久效果；此時不能撤銷召喚 */
+  summonEffectApplied?: boolean | null
 }
 
 export interface SummonPayment {
   round: number
-  stones: StoneCounts
+  /** 免費召喚付 0 顆，RTDB 不存空物件，讀回時不存在 */
+  stones?: StoneCounts
 }
 
 // ============================================
@@ -428,22 +430,151 @@ function assertResolutionCardsProcessed(game: Pick<GameRoom, 'resolutionState'>,
   }
 }
 
-/** 有條件的結算效果目前能否發動；交換石頭類需要持有足量的指定石頭。 */
-function canActivateConditionalEffect(effect: CardEffect, player: Pick<PlayerState, 'stones'>): boolean {
-  const required = effect.type === EffectType.EXCHANGE_STONES ? effect.stones?.[0] : undefined
-  if (!required || required.amount >= 0) return true
-  return (player.stones?.[required.type as StoneType] || 0) >= Math.abs(required.amount)
+/** 場上有自動結算的結算效果、且目前能發動的牌。 */
+function pendingResolutionCardIds(player: PlayerState, cards: Record<string, CardInstanceData>): string[] {
+  return (player.field ?? []).filter(id => {
+    const card = cards[id]
+    return !!card && canActivate(card.cardId, player.stones ?? {})
+  })
 }
 
-/** 場上有已實作且目前能發動的回合結束（ON_SCORE）效果的牌。 */
-function pendingResolutionCardIds(player: PlayerState, cards: Record<string, CardInstanceData>): string[] {
-  return (player.field ?? []).filter(cardInstanceId => {
-    const card = cards[cardInstanceId]
-    const template = card ? getBaseCardById(card.cardId) : undefined
-    return (template?.effects ?? []).some(effect =>
-      effect.trigger === EffectTrigger.ON_SCORE &&
-      effect.isImplemented === true &&
-      (!effect.isConditional || canActivateConditionalEffect(effect, player)))
+function scoringCardOf(card: CardInstanceData): ScoringCard {
+  const template = getBaseCardById(card.cardId) ?? DLC_CARDS_BY_ID[card.cardId]
+  return {
+    cardId: card.cardId,
+    element: card.element ?? template?.element,
+    cost: template?.cost ?? card.cost ?? 0,
+  }
+}
+
+function scoringFieldOf(ids: readonly string[], cards: Record<string, CardInstanceData>): ScoringCard[] {
+  return ids.flatMap(id => (cards[id] ? [scoringCardOf(cards[id])] : []))
+}
+
+function scoringPlayerOf(player: PlayerState, cards: Record<string, CardInstanceData>): ScoringPlayer {
+  return {
+    field: scoringFieldOf(Array.isArray(player.field) ? player.field : [], cards),
+    handCount: Array.isArray(player.hand) ? player.hand.length : 0,
+    stones: player.stones ?? {},
+    score: player.score || 0,
+  }
+}
+
+const isEmptyOutcome = (outcome: EffectOutcome) =>
+  outcome.details.length === 0 && !outcome.moveSelf
+
+/** 從牌庫抽牌到玩家手上；牌庫不夠時洗回棄牌堆。 */
+function drawToHand(game: ResolutionEntryGame, player: PlayerState, playerId: string, count: number): void {
+  const previousDiscardIds = Array.isArray(game.discardIds) ? game.discardIds : []
+  const draw = drawCards(game.deckIds, previousDiscardIds, count)
+  game.deckIds = draw.deckIds
+  game.discardIds = draw.discardIds
+  const cards = game.cards ?? {}
+  for (const [id, location] of Object.entries(locationUpdatesForDraw(draw, previousDiscardIds))) {
+    if (!cards[id]) continue
+    cards[id] = location === CardLocation.MARKET
+      ? { ...cards[id], location: CardLocation.HAND, ownerId: playerId }
+      : { ...cards[id], location, ownerId: null }
+  }
+  player.hand = [...(Array.isArray(player.hand) ? player.hand : []), ...draw.drawn]
+}
+
+/** 把牌移出場地：回手牌或放到牌庫頂。 */
+function moveFieldCard(game: ResolutionEntryGame, player: PlayerState, playerId: string, cardInstanceId: string, to: 'HAND' | 'DECK_TOP'): void {
+  const cards = game.cards ?? {}
+  player.field = (Array.isArray(player.field) ? player.field : []).filter(id => id !== cardInstanceId)
+  if (to === 'HAND') {
+    cards[cardInstanceId] = { ...cards[cardInstanceId], location: CardLocation.HAND, ownerId: playerId, summonPayment: null }
+    player.hand = [...(Array.isArray(player.hand) ? player.hand : []), cardInstanceId]
+  } else {
+    cards[cardInstanceId] = { ...cards[cardInstanceId], location: CardLocation.DECK, ownerId: null, summonPayment: null }
+    game.deckIds = [cardInstanceId, ...(Array.isArray(game.deckIds) ? game.deckIds : [])]
+  }
+}
+
+/** 在 transaction 內套用一個卡牌效果的結果，寫入分數紀錄、得分提示與動作紀錄。分數最低為 0。 */
+function applyEffectOutcome(
+  game: ResolutionEntryGame,
+  player: PlayerState,
+  playerId: string,
+  cardInstanceId: string,
+  outcome: EffectOutcome,
+  kind: 'summon' | 'resolution'
+): void {
+  const cards = game.cards ?? {}
+  const template = getBaseCardById(cards[cardInstanceId]?.cardId ?? '')
+  const cardName = template?.nameTw || template?.name || '未知卡片'
+  const now = Date.now()
+  const previousScore = player.score || 0
+  const newScore = Math.max(0, previousScore + outcome.scoreDelta)
+  const delta = newScore - previousScore
+
+  player.stones = { ...EMPTY_STONE_POOL, ...outcome.stones }
+  player.score = newScore
+  if (outcome.draw > 0) drawToHand(game, player, playerId, outcome.draw)
+  if (outcome.moveSelf) moveFieldCard(game, player, playerId, cardInstanceId, outcome.moveSelf)
+
+  const reason = kind === 'summon' ? `${cardName} 召喚效果` : `${cardName} 結算效果`
+  if (delta !== 0) {
+    player.scoreHistory = [...(player.scoreHistory ?? []), {
+      timestamp: now, round: game.currentRound, previousScore, newScore, delta, reason,
+    }]
+  }
+  if (delta > 0) {
+    game.scoreGainEffect = {
+      isActive: true,
+      cardName: template?.name || 'Unknown Card',
+      cardNameTw: cardName,
+      scoreChange: delta,
+      reason,
+      ...(template?.imageUrl ? { imageUrl: template.imageUrl } : {}),
+      timestamp: now,
+    }
+  }
+  const details = [...outcome.details, ...(outcome.moveSelf === 'HAND' ? ['收回手牌'] : outcome.moveSelf === 'DECK_TOP' ? ['放到牌庫頂'] : [])]
+  game.actionLog = [...(game.actionLog ?? []), {
+    id: `${now}_${playerId}_${kind}_${cardInstanceId}`,
+    timestamp: now,
+    round: game.currentRound,
+    playerId,
+    playerName: player.name || '未知玩家',
+    action: kind === 'summon' ? 'card_effect' : 'resolution',
+    cardName,
+    details: details.join('、'),
+  }]
+}
+
+/**
+ * 召喚完成後依序結算：場上原有的牌對每張被召喚的牌觸發永久效果，再結算被召喚牌的即時效果。
+ * 免費召喚的牌視為沒付石頭。
+ */
+function applySummonEffects(
+  game: ResolutionEntryGame,
+  player: PlayerState,
+  playerId: string,
+  summoned: readonly { id: string; payment: StoneCounts }[],
+  fieldBefore: readonly string[]
+): void {
+  const cards = game.cards ?? {}
+  summoned.forEach(({ id, payment }, index) => {
+    const triggererIds = [...fieldBefore, ...summoned.slice(0, index).map(s => s.id)]
+      .filter(triggerer => (player.field ?? []).includes(triggerer))
+    const triggerers = scoringFieldOf(triggererIds, cards)
+    const triggered = summonTriggers(scoringCardOf(cards[id]), payment, triggerers, player.stones ?? {})
+    let applied = false
+    if (!isEmptyOutcome(triggered)) {
+      applyEffectOutcome(game, player, playerId, id, triggered, 'summon')
+      applied = true
+    }
+    const stillOnField = (player.field ?? []).includes(id)
+    const instant = stillOnField ? instantEffect(cards[id].cardId, scoringPlayerOf(player, cards)) : null
+    if (instant) {
+      applyEffectOutcome(game, player, playerId, id, instant, 'summon')
+      applied = true
+    }
+    if (applied && cards[id]?.location === CardLocation.FIELD) {
+      cards[id] = { ...cards[id], summonEffectApplied: true }
+    }
   })
 }
 
@@ -624,13 +755,21 @@ function applyTame(
   if (outcome.discarded.length > 0) {
     game.discardIds = [...(Array.isArray(game.discardIds) ? game.discardIds : []), ...outcome.discarded]
   }
+  if (outcome.freeSummoned.length > 0 && cards[cardInstanceId].location === CardLocation.FIELD) {
+    cards[cardInstanceId] = { ...cards[cardInstanceId], summonEffectApplied: true }
+  }
+  const summoned = [
+    { id: cardInstanceId, payment },
+    ...outcome.freeSummoned.map(id => ({ id, payment: {} })),
+  ].filter(s => !outcome.discarded.includes(s.id))
+  applySummonEffects(game, player, playerId, summoned, field)
   game.updatedAt = Date.now()
   return outcome
 }
 
 /**
- * 在 transaction 內把場上的牌收回：一般回手牌，帶 PUT_ON_DECK_TOP 的牌（天狗）放到牌庫頂。
- * 本回合召喚時付的石頭退回。
+ * 在 transaction 內撤銷本回合的召喚：牌回手牌並退還付出的石頭。
+ * 已結算過召喚效果、或不是本回合召喚的牌不能撤銷。
  */
 function applyReturnToHand(game: ResolutionEntryGame, playerId: string, cardInstanceId: string): void {
   const player = currentActingPlayer(game, playerId)
@@ -642,104 +781,45 @@ function applyReturnToHand(game: ResolutionEntryGame, playerId: string, cardInst
   if (!card) {
     throw new Error('Card not found')
   }
-
-  const refund = card.summonPayment?.round === game.currentRound ? card.summonPayment.stones : null
-  if (refund) {
-    player.stones = refundStonePayment({ ...EMPTY_STONE_POOL, ...(player.stones || {}) }, refund)
+  if (card.summonPayment?.round !== game.currentRound) {
+    throw new Error('只能撤銷本回合召喚的牌')
   }
+  if (card.summonEffectApplied) {
+    throw new Error('已結算召喚效果的牌不能撤銷')
+  }
+
+  player.stones = refundStonePayment({ ...EMPTY_STONE_POOL, ...(player.stones || {}) }, card.summonPayment.stones ?? {})
   player.field = field.filter(id => id !== cardInstanceId)
-
-  const goesToDeckTop = getBaseCardById(card.cardId)?.effects?.some(e => e.type === EffectType.PUT_ON_DECK_TOP)
-  if (goesToDeckTop) {
-    game.cards![cardInstanceId] = { ...card, location: CardLocation.DECK, ownerId: null, summonPayment: null }
-    game.deckIds = [cardInstanceId, ...(Array.isArray(game.deckIds) ? game.deckIds : [])]
-  } else {
-    game.cards![cardInstanceId] = { ...card, location: CardLocation.HAND, summonPayment: null }
-    player.hand = [...(Array.isArray(player.hand) ? player.hand : []), cardInstanceId]
-  }
+  game.cards![cardInstanceId] = { ...card, location: CardLocation.HAND, summonPayment: null }
+  player.hand = [...(Array.isArray(player.hand) ? player.hand : []), cardInstanceId]
   game.updatedAt = Date.now()
 }
 
-function onScoreEffectsOf(card: CardInstanceData | undefined): CardEffect[] {
-  const template = card ? getBaseCardById(card.cardId) : undefined
-  return (template?.effects ?? []).filter(e => e.trigger === EffectTrigger.ON_SCORE && e.isImplemented === true)
-}
-
-/** 場上新符合發動條件、尚未列入待處理或已處理的條件結算牌。 */
-function newlyActivatableCards(player: PlayerState, cards: Record<string, CardInstanceData>, known: readonly string[]): string[] {
-  return (player.field ?? []).filter(id =>
-    !known.includes(id) &&
-    onScoreEffectsOf(cards[id]).some(e => e.isConditional === true && canActivateConditionalEffect(e, player)))
-}
-
-function resolutionLogDetails(effects: readonly CardEffect[]): string {
-  return effects.flatMap(effect => {
-    if (effect.type === EffectType.EARN_STONES && effect.stones) {
-      return [`獲得 ${effect.stones.map(s => `${s.amount}×${s.type}`).join(' + ')} 石頭`]
-    }
-    if (effect.type === EffectType.CONDITIONAL_AREA && effect.value) return [`獲得 ${effect.value} 分`]
-    if (effect.type === EffectType.EXCHANGE_STONES && effect.value) return [`棄掉 1×ONE 石頭，獲得 ${effect.value} 分`]
-    return []
-  }).join('、')
-}
-
-/** 發動結算牌的回合結束效果：更新石頭、分數、紀錄，並把新符合條件的牌加入待處理。 */
-function activateOnScoreCard(
+/** 發動結算牌的效果，並把因此變得能發動、尚未列入的牌加入待處理。 */
+function activateResolutionCard(
   game: ResolutionEntryGame,
   player: PlayerState,
   playerId: string,
-  cardInstanceId: string,
-  effects: readonly CardEffect[]
+  cardInstanceId: string
 ): void {
   const cards = game.cards ?? {}
-  const outcome = applyOnScoreEffects(player, cards, cardInstanceId, effects, EMPTY_STONE_POOL)
-  player.stones = outcome.stones
-  player.score = outcome.score
-  if (!outcome.allSuccessful) return
-
-  const template = getBaseCardById(cards[cardInstanceId].cardId)
-  const cardName = template?.nameTw || template?.name || '未知卡片'
-  const now = Date.now()
-  if (outcome.scoreChange > 0) {
-    const reason = `${cardName} 回合結束效果`
-    player.scoreHistory = [...(player.scoreHistory ?? []), {
-      timestamp: now,
-      round: game.currentRound,
-      previousScore: outcome.score - outcome.scoreChange,
-      newScore: outcome.score,
-      delta: outcome.scoreChange,
-      reason,
-    }]
-    game.scoreGainEffect = {
-      isActive: true,
-      cardName: template?.name || 'Unknown Card',
-      cardNameTw: cardName,
-      scoreChange: outcome.scoreChange,
-      reason,
-      ...(template?.imageUrl ? { imageUrl: template.imageUrl } : {}),
-      timestamp: now,
-    }
+  const opponentScores = game.playerIds
+    .filter(pid => pid !== playerId)
+    .map(pid => game.players?.[pid]?.score || 0)
+  const outcome = activeEffect(cards[cardInstanceId].cardId, scoringPlayerOf(player, cards), opponentScores)
+  if (!outcome) {
+    throw new Error('目前不符合這張牌的發動條件')
   }
+  applyEffectOutcome(game, player, playerId, cardInstanceId, outcome, 'resolution')
   cards[cardInstanceId] = { ...cards[cardInstanceId], hasActivatedEffect: true }
-  game.actionLog = [...(game.actionLog ?? []), {
-    id: `${now}_${playerId}_resolution`,
-    timestamp: now,
-    round: game.currentRound,
-    playerId,
-    playerName: player.name || '未知玩家',
-    action: 'resolution',
-    cardName,
-    details: resolutionLogDetails(effects),
-  }]
 
-  if (outcome.stonesGained > 0) {
-    const state = game.resolutionState!
-    const pending = state.pendingCards?.[playerId] ?? []
-    const processed = state.processedCards?.[playerId] ?? []
-    const added = newlyActivatableCards(player, cards, [...pending, ...processed, cardInstanceId])
-    if (added.length > 0) {
-      state.pendingCards = { ...(state.pendingCards ?? {}), [playerId]: [...pending, ...added] }
-    }
+  const state = game.resolutionState!
+  const pending = state.pendingCards?.[playerId] ?? []
+  const processed = state.processedCards?.[playerId] ?? []
+  const known = [...pending, ...processed, cardInstanceId]
+  const added = pendingResolutionCardIds(player, cards).filter(id => !known.includes(id))
+  if (added.length > 0) {
+    state.pendingCards = { ...(state.pendingCards ?? {}), [playerId]: [...pending, ...added] }
   }
 }
 
@@ -795,12 +875,7 @@ function applyResolutionCard(game: ResolutionEntryGame, playerId: string, cardIn
   if (!player || !card) {
     throw new Error('Card not found')
   }
-  const effects = onScoreEffectsOf(card)
-  if (effects.length === 0) {
-    throw new Error('Card does not have implemented ON_SCORE effects')
-  }
-
-  if (effects.some(e => e.type === EffectType.RECOVER_CARD)) {
+  if (RECOVER_CARD_IDS.includes(card.cardId)) {
     const field = player.field ?? []
     if (!field.includes(cardInstanceId)) {
       throw new Error('Card not found on field')
@@ -809,7 +884,7 @@ function applyResolutionCard(game: ResolutionEntryGame, playerId: string, cardIn
     player.hand = [...(player.hand ?? []), cardInstanceId]
     game.cards![cardInstanceId] = { ...card, location: CardLocation.HAND }
   } else {
-    activateOnScoreCard(game, player, playerId, cardInstanceId, effects)
+    activateResolutionCard(game, player, playerId, cardInstanceId)
   }
 
   game.resolutionState.processedCards = {
@@ -1570,103 +1645,18 @@ export class MultiplayerGameService {
     cardInstanceId: string,
     freeSummon?: FreeSummonChoice
   ): Promise<void> {
-    let outcome: SummonOutcome | undefined
-    let round = 0
-
     const result = await runGuardedTransaction(`games/${gameId}`, (game: ResolutionEntryGame | null) => {
       if (!game) return game
-      outcome = applyTame(game, playerId, cardInstanceId, freeSummon)
-      round = game.currentRound
+      applyTame(game, playerId, cardInstanceId, freeSummon)
       return game
     })
-    if (!result.committed || !outcome) {
+    if (!result.committed) {
       throw new Error('Game not found')
-    }
-
-    const summoned = [cardInstanceId, ...outcome.freeSummoned].filter(id => !outcome!.discarded.includes(id))
-    for (const summonedId of summoned) {
-      await this.runOnTameEffects(gameId, playerId, summonedId, round)
-    }
-  }
-
-  /** 執行剛召喚的牌的 ⚡ 即時效果，並把分數變化記進分數紀錄。 */
-  private async runOnTameEffects(
-    gameId: string,
-    playerId: string,
-    cardInstanceId: string,
-    round: number
-  ): Promise<void> {
-    const allPlayersSnapshot = await get(ref(database, `games/${gameId}/players`))
-    const allPlayers = allPlayersSnapshot.exists() ? allPlayersSnapshot.val() : {}
-
-    const allCardsSnapshot = await get(ref(database, `games/${gameId}/cards`))
-    const allCards = allCardsSnapshot.exists() ? allCardsSnapshot.val() : {}
-
-    const updatedPlayer: PlayerState | undefined = allPlayers[playerId]
-    if (!updatedPlayer) return
-
-    const effectContext = {
-      gameId,
-      playerId,
-      cardInstanceId,
-      currentPlayerState: updatedPlayer, // Use the updated state from Firebase
-      allPlayers,
-      gameCards: allCards,
-    }
-
-    try {
-      const effectResults = await effectProcessor.processOnTameEffects(effectContext)
-      console.log(`[MultiplayerGame] ON_TAME effects processed:`, effectResults)
-
-      // ============================================
-      // Process Score Changes from Effects
-      // ============================================
-      // If any effect resulted in score changes, add to score history
-      for (const result of effectResults) {
-        if (result.success && result.scoreChange && result.scoreChange !== 0) {
-          const playerRef = ref(database, `games/${gameId}/players/${playerId}`)
-          const playerSnapshot = await get(playerRef)
-
-          if (playerSnapshot.exists()) {
-            const currentPlayerData: PlayerState = playerSnapshot.val()
-            const currentHistory = currentPlayerData.scoreHistory || []
-
-            // Get card info for history
-            const cardData = allCards[cardInstanceId]
-            const cardTemplate = cardData ? getBaseCardById(cardData.cardId) : null
-            const cardName = cardTemplate?.nameTw || cardTemplate?.name || '未知卡片'
-
-            // Calculate previous score (current score minus the change that was just applied)
-            const newScore = currentPlayerData.score || 0
-            const previousScore = newScore - result.scoreChange
-
-            // Add to score history with proper format
-            const newHistoryEntry: ScoreHistoryEntry = {
-              timestamp: Date.now(),
-              round,
-              previousScore,
-              newScore,
-              delta: result.scoreChange,
-              reason: `${cardName} 效果`,
-            }
-
-            await update(playerRef, {
-              scoreHistory: [...currentHistory, newHistoryEntry],
-            })
-
-            console.log(`[MultiplayerGame] Added score history: ${previousScore} → ${newScore} (+${result.scoreChange}) from ${cardName}`)
-          }
-        }
-      }
-    } catch (error) {
-      console.error(`[MultiplayerGame] Error processing ON_TAME effects:`, error)
-      // Don't throw - card is already tamed, just log the error
     }
   }
 
   /**
-   * Return a card from field back to hand (undo taming)
-   * Special case: Cards with PUT_ON_DECK_TOP effect (like Tengu) go to deck top instead
+   * 撤銷本回合、尚未結算召喚效果的召喚：牌回手牌並退還石頭。
    */
   async returnCardToHand(
     gameId: string,
@@ -2766,60 +2756,6 @@ export class MultiplayerGameService {
   }
 
   /**
-   * Adjust player's score (manual adjustment)
-   * @version 4.20.0 - Added score history tracking for manual adjustments
-   */
-  async adjustPlayerScore(
-    gameId: string,
-    playerId: string,
-    newScore: number
-  ): Promise<void> {
-    if (newScore < 0) {
-      throw new Error('Score cannot be negative')
-    }
-
-    // Get current player state to calculate delta and create history entry
-    const playerRef = ref(database, `games/${gameId}/players/${playerId}`)
-    const playerSnapshot = await get(playerRef)
-
-    if (!playerSnapshot.exists()) {
-      throw new Error('Player not found')
-    }
-
-    const playerData: PlayerState = playerSnapshot.val()
-    const previousScore = playerData.score || 0
-    const delta = newScore - previousScore
-
-    // Get current game round
-    const gameRef = ref(database, `games/${gameId}`)
-    const gameSnapshot = await get(gameRef)
-    const game = gameSnapshot.exists() ? gameSnapshot.val() : null
-    const currentRound = game?.currentRound || 1
-
-    // Create score history entry
-    const currentHistory = playerData.scoreHistory || []
-    const newHistoryEntry: ScoreHistoryEntry = {
-      timestamp: Date.now(),
-      round: currentRound,
-      previousScore,
-      newScore,
-      delta,
-      reason: '手動調整',
-    }
-
-    // Update both score and history
-    await update(playerRef, {
-      score: newScore,
-      scoreHistory: [...currentHistory, newHistoryEntry],
-      updatedAt: Date.now(),
-    })
-
-    console.log(
-      `[MultiplayerGame] Player ${playerId} score manually adjusted: ${previousScore} → ${newScore} (${delta >= 0 ? '+' : ''}${delta})`
-    )
-  }
-
-  /**
    * 手動從銀行拿 1 顆石頭（用於尚未自動化的牌效果）。
    * 只限輪到的玩家在行動或結算階段，且拿完不可超過石頭上限。
    */
@@ -2890,95 +2826,6 @@ export class MultiplayerGameService {
     }
     const fieldCards = await this.loadFieldTemplates(gameId, Array.isArray(player.field) ? player.field : [])
     assertStonesWithinLimit(player.stones, fieldCards)
-  }
-
-  /**
-   * Record a score change in player's history
-   * @param gameId Game room ID
-   * @param playerId Player ID
-   * @param previousScore Previous score
-   * @param newScore New score
-   * @param reason Reason for score change
-   * @param cardId Optional card ID that caused the change
-   * @param cardName Optional card name (English)
-   * @param cardNameTw Optional card name (Traditional Chinese)
-   * @version 4.16.0
-   */
-  private async recordScoreHistory(
-    gameId: string,
-    playerId: string,
-    previousScore: number,
-    newScore: number,
-    reason: string,
-    cardId?: string,
-    cardName?: string,
-    cardNameTw?: string
-  ): Promise<void> {
-    // Get current game round
-    const gameSnapshot = await get(ref(database, `games/${gameId}`))
-    if (!gameSnapshot.exists()) return
-    const game: GameRoom = gameSnapshot.val()
-
-    // Get current player's score history
-    const playerSnapshot = await get(ref(database, `games/${gameId}/players/${playerId}`))
-    if (!playerSnapshot.exists()) return
-    const player: PlayerState = playerSnapshot.val()
-
-    const entry: ScoreHistoryEntry = {
-      timestamp: Date.now(),
-      round: game.currentRound,
-      previousScore,
-      newScore,
-      delta: newScore - previousScore,
-      reason,
-      cardId,
-      cardName,
-      cardNameTw,
-    }
-
-    const updatedHistory = [...(player.scoreHistory || []), entry]
-
-    await update(ref(database, `games/${gameId}/players/${playerId}`), {
-      scoreHistory: updatedHistory,
-    })
-
-    console.log(`[MultiplayerGame] v4.16.0 Score history recorded for ${playerId}:`, entry)
-  }
-
-  /**
-   * Toggle player's flip state
-   * When flipped: adds +60 to score
-   * When unflipped: removes -60 from score
-   */
-  async togglePlayerFlip(gameId: string, playerId: string): Promise<void> {
-    // Get player state
-    const playerSnapshot = await get(ref(database, `games/${gameId}/players/${playerId}`))
-    if (!playerSnapshot.exists()) {
-      throw new Error('Player not found')
-    }
-
-    const player: PlayerState = playerSnapshot.val()
-    const newFlipState = !player.isFlipped
-    const scoreAdjustment = newFlipState ? 60 : -60
-    const newScore = player.score + scoreAdjustment
-
-    await update(ref(database, `games/${gameId}/players/${playerId}`), {
-      isFlipped: newFlipState,
-      score: newScore,
-    })
-
-    // v4.16.0: Record score change
-    await this.recordScoreHistory(
-      gameId,
-      playerId,
-      player.score,
-      newScore,
-      newFlipState ? '翻轉卡牌 +60' : '取消翻轉 -60'
-    )
-
-    console.log(
-      `[MultiplayerGame] Player ${playerId} ${newFlipState ? 'flipped' : 'unflipped'} - score adjusted by ${scoreAdjustment}`
-    )
   }
 
   /**

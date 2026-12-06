@@ -72,7 +72,7 @@ export const EARTH_CARDS: readonly CardTemplate[] = [
     name: 'Mud Slime',
     nameTw: '泥漿史萊姆',
     element: Element.EARTH,
-    cost: 1,
+    cost: 6,
     baseScore: 1,
     effects: [
       {

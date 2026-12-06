@@ -3,9 +3,10 @@
 ## 1. 前置整理（不需 Blaze）
 
 - [x] 1.1 `MultiplayerGame.tsx` 的 `updateGameRoom` 呼叫改成具名服務方法（`setScoreModalVisible`、`clearScoreGainEffect`），`updateGameRoom` 已移除；頁面剩下的直接寫入只在開發測試面板，伺服器模式不顯示該面板
-- [x] 1.2 召喚效果由 `tameCard` 內的 `effectProcessor` 執行，伺服器模式在函式內執行
+- [x] 1.2 召喚效果由 `tameCard` 依 `src/lib/card-scoring.ts` 在交易內計算，伺服器模式在函式內執行；`effect-processor.ts` 只剩開發測試面板使用
 - [x] 1.3 `artifact-processor.ts` 只由 `useArtifact` 服務方法呼叫；`game-log-service.ts` 沒有呼叫端
-- [x] 1.4 `adjustPlayerScore` 保留為具名動作，只能改自己的分數（見 design.md「仍未處理」）
+- [x] 1.4 移除 `adjustPlayerScore`、`togglePlayerFlip`；分數由 `src/lib/card-scoring.ts` 自動計算，翻面由分數推得
+- [ ] 1.5 需要玩家選擇的卡牌效果自動結算（清單見 `openspec/specs/card-effects/spec.md`）
 
 ## 2. 函式與規則（emulator 驗證）
 

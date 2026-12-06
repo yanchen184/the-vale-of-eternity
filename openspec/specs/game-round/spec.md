@@ -118,14 +118,14 @@
 - **WHEN** 結算階段輪到的玩家召喚手牌
 - **THEN** 操作被拒絕，訊息為「只有行動階段可以召喚」
 
-### Requirement: 缺口：翻面先改分再失敗
+### Requirement: 玩家不能自行改分或翻面
 
-翻面目前 SHALL 先寫入分數，再因無效欄位丟出錯誤。
+多人服務 SHALL 不提供改分與翻面的方法；分數只由召喚與結算自動計算，翻面標記由分數是否超過 60 推得。
 
-#### Scenario: 翻面（ACT-6）
+#### Scenario: 呼叫改分或翻面（ACT-6）
 
-- **WHEN** 起始 2 分的玩家翻面
-- **THEN** 分數成為 62，呼叫端收到錯誤
+- **WHEN** 檢查多人服務是否有 `adjustPlayerScore`、`togglePlayerFlip`
+- **THEN** 兩者都不存在，起始 2 分的玩家分數不變
 
 ### Requirement: 結算待處理牌
 
@@ -277,7 +277,7 @@
 | 撤銷召喚 | UNDO-2 | `tests/emulator/rule-fixes.test.ts` | UNDO-2 前幾回合召喚的牌收回手牌，不退石頭 | 已驗 |
 | 被拒絕的結束不改任何資料 | ACT-5 | `tests/emulator/current-state.test.ts` | ACT-5 非自己回合按結束會被拒絕，捕捉的牌不變 | 已驗 |
 | 結算階段不能召喚 | ACT-7 | `tests/emulator/security.test.ts` | ACT-7 結算階段不能召喚 | 已驗 |
-| 缺口：翻面先改分再失敗 | ACT-6 | `tests/emulator/current-state.test.ts` | ACT-6 缺口：翻面改了分數後才丟出寫入錯誤 | 已驗 |
+| 玩家不能自行改分或翻面 | ACT-6 | `tests/emulator/current-state.test.ts` | ACT-6 玩家不能自行改分或翻面：服務沒有這兩個方法，分數不變 | 已驗 |
 | 結算待處理牌 | RES-1 | `tests/emulator/current-state.test.ts` | RES-1 場上都有牌時，列出已實作的結算牌；未處理完不能結束 | 已驗 |
 | 空場地與空手牌 | RES-2 | `tests/emulator/current-state.test.ts` | RES-2 有玩家場上沒牌時，其他人的結算效果照常列出 | 已驗 |
 | 空場地與空手牌 | RES-3 | `tests/emulator/current-state.test.ts` | RES-3 手牌為空時發動小惡魔 F002，牌回到手牌並能結束結算 | 已驗 |

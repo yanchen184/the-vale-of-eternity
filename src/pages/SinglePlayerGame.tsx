@@ -1214,8 +1214,6 @@ export default function SinglePlayerGame() {
                   console.log('[SinglePlayerGame] 場上卡片棄置:', cardId)
                   discardCard(cardId)
                 }}
-                onScoreAdjust={handleScoreAdjust}
-                onFlipToggle={handleFlipToggle}
                 onCurrentCardMoveToHand={handleMoveCurrentCardToHand}
                 onCurrentCardSell={handleSellCurrentCard}
                 onCurrentTurnCardClick={(_playerId, _cardId) => {

@@ -75,7 +75,7 @@ describe('gameAction 的身分與白名單', () => {
   it('SRV-6 白名單以外的方法與格式錯誤的參數被拒', async () => {
     const gameId = await actionRoom()
     const call = callerFor('p0')
-    for (const method of ['endGame', 'updateGameRoom', 'calculateFinalScores', 'constructor', '__proto__', 'toString']) {
+    for (const method of ['endGame', 'updateGameRoom', 'calculateFinalScores', 'adjustPlayerScore', 'togglePlayerFlip', 'constructor', '__proto__', 'toString']) {
       await expect(call({ method: method as 'passTurn', args: [gameId, 'p0'] })).rejects.toMatchObject({ code: 'functions/invalid-argument' })
     }
     await expect(call({ method: 'passTurn', args: { 0: gameId, 1: 'p0' } as unknown as unknown[] })).rejects.toMatchObject({ code: 'functions/invalid-argument' })

@@ -5,12 +5,12 @@
 | 位置 | 直接寫入資料庫的呼叫數 | 切換前要做的事 |
 |------|----------------------|----------------|
 | `src/services/multiplayer-game.ts` | 88 | 原樣在伺服器執行 |
-| `src/services/effect-processor.ts` | 12 | 由 `MultiplayerGame.tsx` 召喚後直接呼叫；改成在 `tameCard` 內由伺服器執行 |
+| `src/services/effect-processor.ts` | 12 | 只剩開發測試面板呼叫；召喚與結算計分改由 `tameCard` 與結算方法依 `src/lib/card-scoring.ts` 執行 |
 | `src/services/artifact-processor.ts` | 4 | 改由服務方法呼叫 |
 | `src/pages/MultiplayerGame.tsx` | 4（另有 `updateGameRoom` 通用寫入） | 收進具名服務方法 |
 | `src/services/game-log-service.ts` | 1 | 動作紀錄改由伺服器寫 |
 
-`MultiplayerGame.tsx` 呼叫 36 個 `multiplayerGameService` 方法。其中 `updateGameRoom`（任意欄位寫入）與 `adjustPlayerScore`（手動改分）在伺服器模式下不能開放，需改成具名動作或移除。
+`MultiplayerGame.tsx` 呼叫 36 個 `multiplayerGameService` 方法。其中 `updateGameRoom`（任意欄位寫入）、`adjustPlayerScore`（手動改分）與 `togglePlayerFlip`（手動翻面）已移除；分數改由 `tameCard` 與結算方法依 `src/lib/card-scoring.ts` 在交易內計算。
 
 `multiplayer-game.ts` 只匯入 `firebase/database`、卡牌資料、`src/lib` 與效果處理模組，沒有 DOM 或 React 依賴，可以打包到 Node 執行。
 
@@ -72,7 +72,9 @@ CI 的 emulator 工作安裝並建置 `functions/` 後兩者都跑。
 
 ## 仍未處理
 
-- `adjustPlayerScore`、`togglePlayerFlip` 是桌面的手動調整功能，玩家仍可改自己的分數與翻面狀態。
+- 直接寫入模式（現行正式設定）的規則仍允許成員寫入自己的玩家節點，直接改資料庫的分數不會被擋；只有伺服器模式的規則擋得住（SRV-1）。
+- 需要玩家選擇的卡牌效果尚未自動結算，清單見 `openspec/specs/card-effects/spec.md`。
+- `takeCoinFromBank`、`returnFieldCardToHand`、`takeCardFromMarketDiscard`、`toggleZoneBonus` 仍是玩家可呼叫的手動功能。
 - `addActionLog`、`triggerLightningEffect` 的顯示文字由用戶端提供，伺服器不檢查內容。
 - 頁面開發測試面板（只在 `npm run dev`）仍直接寫資料庫，伺服器模式不顯示。
 - `functions/` 的 `npm audit` 回報 `@grpc/grpc-js` 高風險（經 `firebase` 套件的 Firestore 帶入，本專案未使用 Firestore）。

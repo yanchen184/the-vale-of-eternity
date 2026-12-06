@@ -28,8 +28,8 @@ describe('降費', () => {
   it.each([
     ['COST-1 飛馬 A002 讓所有牌 -1：D002 費用 5 → 4', ['A002'], 'D002', { ONE: 4 }, { ONE: 0 }],
     ['COST-2 駿鷹 A006 只讓風屬性 -2：D002 仍要 5', ['A006'], 'D002', { ONE: 3, SIX: 1 }, { ONE: 3, SIX: 0 }],
-    ['COST-3 駿鷹 A006 讓風屬性 A003 費用 3 → 1', ['A006'], 'A003', { ONE: 1 }, { ONE: 0 }],
-    ['COST-4 飛馬與駿鷹疊加，A003 費用 3 → 0', ['A002', 'A006'], 'A003', { ONE: 1 }, { ONE: 1 }],
+    ['COST-3 駿鷹 A006 讓風屬性 A001 費用 3 → 1', ['A006'], 'A001', { ONE: 1 }, { ONE: 0 }],
+    ['COST-4 飛馬與駿鷹疊加，A001 費用 3 → 0', ['A002', 'A006'], 'A001', { ONE: 1 }, { ONE: 1 }],
   ])('%s', async (_name, field, handCard, stones, after) => {
     const { gameId, card } = await arrangeSummon(field as string[], handCard as string, stones)
     await service.tameCard(gameId, 'p0', card)
@@ -54,7 +54,7 @@ describe('降費', () => {
 
 describe('撤銷召喚', () => {
   it('UNDO-1 同回合把剛召喚的牌收回手牌，退還付出的石頭', async () => {
-    const { gameId, card } = await arrangeSummon([], 'D002', { THREE: 1, SIX: 1 })
+    const { gameId, card } = await arrangeSummon([], 'W014', { THREE: 1, SIX: 1 })
     await service.tameCard(gameId, 'p0', card)
     expect((await readPlayer(gameId, 'p0')).stones).toMatchObject({ THREE: 1, SIX: 0 })
 
@@ -67,12 +67,36 @@ describe('撤銷召喚', () => {
     expect(cards[card].summonPayment).toBeUndefined()
   })
 
-  it('UNDO-2 前幾回合召喚的牌收回手牌，不退石頭', async () => {
-    const { gameId, card } = await arrangeSummon([], 'D002', { SIX: 1 })
+  it('UNDO-2 前幾回合召喚的牌不能收回手牌', async () => {
+    const { gameId, card } = await arrangeSummon([], 'W014', { SIX: 1 })
     await service.tameCard(gameId, 'p0', card)
     await arrange(gameId, { currentRound: 4 })
-    await service.returnCardToHand(gameId, 'p0', card)
-    expect((await readPlayer(gameId, 'p0')).stones).toMatchObject({ SIX: 0 })
+    await expect(service.returnCardToHand(gameId, 'p0', card)).rejects.toThrow('只能撤銷本回合召喚的牌')
+    const player = await readPlayer(gameId, 'p0')
+    expect(player.field).toContain(card)
+    expect(player.stones).toMatchObject({ SIX: 0 })
+  })
+
+  it('UNDO-3 已結算即時效果的牌不能收回，分數與石頭不變', async () => {
+    const { gameId, card } = await arrangeSummon([], 'D002', { SIX: 1 })
+    const startScore = (await readPlayer(gameId, 'p0')).score
+    await service.tameCard(gameId, 'p0', card)
+    expect((await readPlayer(gameId, 'p0')).score).toBe(startScore + 5)
+
+    await expect(service.returnCardToHand(gameId, 'p0', card)).rejects.toThrow('已結算召喚效果的牌不能撤銷')
+    const player = await readPlayer(gameId, 'p0')
+    expect(player.field).toContain(card)
+    expect(player.score).toBe(startScore + 5)
+    expect(player.stones).toMatchObject({ SIX: 0 })
+  })
+
+  it('EFF-1 永恆龍 D010 由伺服器自動計分：場上水、火、龍 3 個家族得 12 分', async () => {
+    const { gameId, card } = await arrangeSummon(['W002', 'F001'], 'D010', { SIX: 2 })
+    const startScore = (await readPlayer(gameId, 'p0')).score
+    await service.tameCard(gameId, 'p0', card)
+    const player = await readPlayer(gameId, 'p0')
+    expect(player.score).toBe(startScore + 12)
+    expect(player.stones).toMatchObject({ ONE: 0, THREE: 0, SIX: 0 })
   })
 })
 
@@ -97,8 +121,8 @@ async function readCards(gameId: string) {
 }
 
 describe('免費召喚', () => {
-  it('FREE-1 龍蛋 D001：棄掉龍蛋，免費召喚手牌的龍卡 D002，不付石頭', async () => {
-    const { gameId, card: egg } = await arrangeSummon([], 'D001', {})
+  it('FREE-1 龍蛋 D001：付龍蛋費用 3，棄掉龍蛋，免費召喚手牌的龍卡 D002', async () => {
+    const { gameId, card: egg } = await arrangeSummon([], 'D001', { ONE: 3 })
     const [dragon, fire] = await withHand(gameId, egg, ['D002', 'F001'])
 
     await service.tameCard(gameId, 'p0', egg, { targetId: dragon })
@@ -113,7 +137,7 @@ describe('免費召喚', () => {
   })
 
   it('FREE-1b 選擇帶值為 undefined 的欄位（經 gameAction 會編碼成 null）仍可召喚', async () => {
-    const { gameId, card: egg } = await arrangeSummon([], 'D001', {})
+    const { gameId, card: egg } = await arrangeSummon([], 'D001', { ONE: 3 })
     const [dragon] = await withHand(gameId, egg, ['D002'])
 
     await service.tameCard(gameId, 'p0', egg, { targetId: dragon, discardId: undefined, then: undefined })
@@ -122,14 +146,14 @@ describe('免費召喚', () => {
   })
 
   it('FREE-2 龍蛋 D001 手牌沒有龍卡：基本版與擴充版都不能召喚，狀態不變', async () => {
-    const base = await arrangeSummon([], 'D001', {})
+    const base = await arrangeSummon([], 'D001', { ONE: 3 })
     await withHand(base.gameId, base.card, ['F001'])
     await expect(service.tameCard(base.gameId, 'p0', base.card)).rejects.toThrow('不能召喚這張牌')
     const basePlayer = await readPlayer(base.gameId, 'p0')
     expect(basePlayer.hand).toContain(base.card)
     expect(basePlayer.field ?? []).toEqual([])
 
-    const expansion = await arrangeSummon([], 'D001', {})
+    const expansion = await arrangeSummon([], 'D001', { ONE: 3 })
     await withHand(expansion.gameId, expansion.card, ['F001'])
     await arrange(expansion.gameId, { isExpansionMode: true })
     await expect(service.tameCard(expansion.gameId, 'p0', expansion.card)).rejects.toThrow('不能召喚這張牌')
@@ -164,15 +188,26 @@ describe('免費召喚', () => {
     expect((await readCards(gameId)).discardIds).toEqual(expect.arrayContaining([fire, egg]))
   })
 
-  it('FREE-5 免費召喚上場的牌同回合收回手牌，不退石頭', async () => {
-    const { gameId, card: egg } = await arrangeSummon([], 'D001', { ONE: 2 })
-    const [dragon] = await withHand(gameId, egg, ['D002'])
+  it('FREE-5 免費召喚上場、沒有自動即時效果的牌同回合收回手牌，不退石頭', async () => {
+    const { gameId, card: egg } = await arrangeSummon([], 'D001', { ONE: 4 })
+    const [dragon] = await withHand(gameId, egg, ['D007'])
     await service.tameCard(gameId, 'p0', egg, { targetId: dragon })
 
     await service.returnCardToHand(gameId, 'p0', dragon)
     const player = await readPlayer(gameId, 'p0')
     expect(player.hand).toContain(dragon)
-    expect(player.stones).toMatchObject({ ONE: 2 })
+    expect(player.stones).toMatchObject({ ONE: 1 })
+  })
+
+  it('FREE-5b 免費召喚的龍卡已結算即時效果：得分且不能收回', async () => {
+    const { gameId, card: egg } = await arrangeSummon([], 'D001', { ONE: 3 })
+    const [dragon] = await withHand(gameId, egg, ['D002'])
+    const startScore = (await readPlayer(gameId, 'p0')).score
+    await service.tameCard(gameId, 'p0', egg, { targetId: dragon })
+    expect((await readPlayer(gameId, 'p0')).score).toBe(startScore + 5)
+
+    await expect(service.returnCardToHand(gameId, 'p0', dragon)).rejects.toThrow('已結算召喚效果的牌不能撤銷')
+    expect((await readPlayer(gameId, 'p0')).field).toEqual([dragon])
   })
 
   it('FREE-6 幼年森靈 E001 免費召喚龍蛋 D001 但手牌沒有龍卡：拒絕且不改狀態；手牌只剩兩張龍蛋時不能召喚', async () => {
@@ -196,7 +231,7 @@ describe('免費召喚', () => {
 })
 
 describe('並發召喚', () => {
-  it('CONC-1 同一張小惡魔 F002 同時召喚兩次：只成功一次，只付一次費用、只拿一次效果石頭', async () => {
+  it('CONC-1 同一張小惡魔 F002（0 費）同時召喚兩次：只成功一次，只拿一次效果石頭', async () => {
     const { gameId, card } = await arrangeSummon([], 'F002', { ONE: 1 })
 
     const results = await Promise.allSettled([
@@ -208,12 +243,12 @@ describe('並發召喚', () => {
     const player = await readPlayer(gameId, 'p0')
     expect(player.field).toEqual([card])
     expect(player.hand ?? []).toEqual([])
-    expect(player.stones).toMatchObject({ ONE: 2 })
+    expect(player.stones).toMatchObject({ ONE: 3 })
   })
 
   it('CONC-2 同時召喚兩張不同的手牌：兩張都在場上，費用各付一次，沒有牌消失', async () => {
     const { gameId, card: first } = await arrangeSummon([], 'D002', { SIX: 1, ONE: 3 })
-    const [second] = await withHand(gameId, first, ['A003'])
+    const [second] = await withHand(gameId, first, ['A001'])
 
     const results = await Promise.allSettled([
       service.tameCard(gameId, 'p0', first),
@@ -228,7 +263,7 @@ describe('並發召喚', () => {
   })
 
   it('CONC-3 同時收回同一張剛召喚的牌兩次：只退一次石頭，手牌只有一張', async () => {
-    const { gameId, card } = await arrangeSummon([], 'D002', { SIX: 1 })
+    const { gameId, card } = await arrangeSummon([], 'W014', { SIX: 1 })
     await service.tameCard(gameId, 'p0', card)
 
     const results = await Promise.allSettled([

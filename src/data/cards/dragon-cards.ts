@@ -27,7 +27,7 @@ export const DRAGON_CARDS: readonly CardTemplate[] = [
     name: 'Dragon Egg',
     nameTw: '龍蛋',
     element: Element.DRAGON,
-    cost: 0,
+    cost: 3,
     baseScore: 0,
     effects: [
       {
@@ -90,10 +90,10 @@ export const DRAGON_CARDS: readonly CardTemplate[] = [
       {
         type: EffectType.OPPONENT_DISCARD,
         trigger: EffectTrigger.ON_TAME,
-        targetElement: Element.FIRE,
+        targetElement: Element.WATER,
         description:
-          'A player of your choice discards one of their unsummoned Fire cards.',
-        descriptionTw: '指定一位對手棄掉 1 張未召喚的火卡。',
+          'A player of your choice discards one of their summoned Water cards.',
+        descriptionTw: '指定一位玩家棄掉 1 張場上的水卡。',
       },
     ],
     flavorText: 'Heart of living flame.',
@@ -118,10 +118,10 @@ export const DRAGON_CARDS: readonly CardTemplate[] = [
       {
         type: EffectType.OPPONENT_DISCARD,
         trigger: EffectTrigger.ON_TAME,
-        targetElement: Element.WATER,
+        targetElement: Element.FIRE,
         description:
-          'A player of your choice discards one of their unsummoned Water cards.',
-        descriptionTw: '指定一位對手棄掉 1 張未召喚的水卡。',
+          'A player of your choice discards one of their summoned Fire cards.',
+        descriptionTw: '指定一位玩家棄掉 1 張場上的火卡。',
       },
     ],
     flavorText: 'Queen of the deep.',
@@ -150,10 +150,10 @@ export const DRAGON_CARDS: readonly CardTemplate[] = [
       {
         type: EffectType.OPPONENT_DISCARD,
         trigger: EffectTrigger.ON_TAME,
-        targetElement: Element.EARTH,
+        targetElement: Element.WIND,
         description:
-          'A player of your choice discards one of their unsummoned Earth cards.',
-        descriptionTw: '指定一位對手棄掉 1 張未召喚的土卡。',
+          'A player of your choice discards one of their summoned Wind cards.',
+        descriptionTw: '指定一位玩家棄掉 1 張場上的風卡。',
       },
     ],
     flavorText: 'Unshakable as mountains.',
@@ -178,10 +178,10 @@ export const DRAGON_CARDS: readonly CardTemplate[] = [
       {
         type: EffectType.OPPONENT_DISCARD,
         trigger: EffectTrigger.ON_TAME,
-        targetElement: Element.WIND,
+        targetElement: Element.EARTH,
         description:
-          'A player of your choice discards one of their unsummoned Wind cards.',
-        descriptionTw: '指定一位對手棄掉 1 張未召喚的風卡。',
+          'A player of your choice discards one of their summoned Earth cards.',
+        descriptionTw: '指定一位玩家棄掉 1 張場上的土卡。',
       },
     ],
     flavorText: 'Swift as the tempest.',
@@ -295,10 +295,9 @@ export const DRAGON_CARDS: readonly CardTemplate[] = [
       {
         type: EffectType.EARN_PER_FAMILY,
         trigger: EffectTrigger.ON_TAME,
-        stones: [{ type: StoneType.SIX, amount: 1 }],
-        value: 6,
-        description: 'Earn 6 for each card family in your area.',
-        descriptionTw: '你場上每個不同的卡片家族獲得 1 個 6 點石頭。',
+        value: 4,
+        description: 'Earn 4 points for each card family in your area.',
+        descriptionTw: '你場上每個不同的卡片家族獲得 4 分。',
       },
     ],
     flavorText: 'The dragon that gave the Vale its name.',
@@ -311,7 +310,7 @@ export const DRAGON_CARDS: readonly CardTemplate[] = [
  * Dragon cards by cost for quick lookup
  */
 export const DRAGON_CARDS_BY_COST = {
-  0: DRAGON_CARDS.filter((card) => card.cost === 0),
+  3: DRAGON_CARDS.filter((card) => card.cost === 3),
   5: DRAGON_CARDS.filter((card) => card.cost === 5),
   7: DRAGON_CARDS.filter((card) => card.cost === 7),
   8: DRAGON_CARDS.filter((card) => card.cost === 8),
