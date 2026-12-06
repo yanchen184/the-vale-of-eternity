@@ -45,7 +45,7 @@
 - 未對正式大廳、正式 Firebase 專案或真實帳號測試；全部在本機假大廳與 emulator 驗證。
 - 過期票證只有單元測試：假大廳不能簽過期票證。
 - `tests/lobby/` 的瀏覽器實測沒有進 CI，因為需要 game-lobby 的 `public/`。
-- 規則模式下 `actionLogs` 的 `playerName` 沒有檢查，可寫任意名字。
-- 規則模式下房間成員可以改寫其他遊戲資料（原本就如此，本分支只鎖名稱）。
+- 規則模式已擋下：刪除整份或改寫既有行動紀錄、以別人的 uid 或名稱新增紀錄、寫入沒用到的 `actionLogs` 路徑、遊戲結束後改分數或狀態（`tests/emulator/tamper.test.ts`、`tests/emulator/lobby-full-game.test.ts`）。
+- 規則模式仍擋不住（要靠伺服器權威模式，對照 `tests/emulator/server/tamper.test.ts`）：對局中改自己的分數與石頭、輪到的玩家改對手分數、選牌階段任何成員改整個房間、刪掉單筆或截短行動紀錄、觸發或清除全房特效。
 - 匿名玩家改用大廳帳號後 uid 改變，看不到用匿名身分開的舊房間。
 - 大廳換鑰後最多 60 秒內，帶新 `kid` 的票證可能被拒。

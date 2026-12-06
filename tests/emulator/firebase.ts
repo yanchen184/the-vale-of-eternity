@@ -58,9 +58,29 @@ export const adminDatabase: Database = connectDatabase(createApp('admin'), 'owne
 export const guestDatabase: Database = connectDatabase(createApp('guest'))
 
 const identities = new Map<string, Database>()
+const lobbyPlayers = new Map<string, string>()
+
+/** 登記後，actAs(uid) 一律以大廳帳號（暱稱 lobbyName）送出。 */
+export function registerLobbyPlayer(uid: string, lobbyName: string): void {
+  lobbyPlayers.set(uid, lobbyName)
+}
+
+export function isLobbyPlayer(uid: string): boolean {
+  return lobbyPlayers.has(uid)
+}
+
+/** registerLobbyPlayer 登記的大廳暱稱；不是大廳帳號時為 undefined。 */
+export function lobbyNameOf(uid: string): string | undefined {
+  return lobbyPlayers.get(uid)
+}
 
 /** 之後的 `database` 操作都以 uid 身分送出（emulator 的 mock token）。 */
 export function actAs(uid: string): void {
+  const lobbyName = lobbyPlayers.get(uid)
+  if (lobbyName !== undefined) {
+    actAsLobby(uid, lobbyName)
+    return
+  }
   let db = identities.get(uid)
   if (!db) {
     db = connectDatabase(createApp(`uid:${uid}`), { sub: uid })

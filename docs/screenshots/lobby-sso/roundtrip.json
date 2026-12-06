@@ -1,5 +1,5 @@
 {
-  "run": "mxcbjnuc",
+  "run": "mxcdk45r",
   "lobby": "http://localhost:8799",
   "checks": {
     "reloadKeepsLobbyPlayer": true,
@@ -35,11 +35,11 @@
     "otherPlayerStillSignedIn": true
   },
   "game": {
-    "gameId": "game_1796590428008_6hogwjluc",
-    "roomCode": "486987",
+    "gameId": "game_1796593808594_un5kyr2hm",
+    "roomCode": "498309",
     "playerIds": [
-      "lobby-d3958956-d567-4584-9f88-682871b32aaf",
-      "lobby-a9d9c33d-08eb-4fab-afb9-1c22443c9141"
+      "lobby-8baa5353-0d1c-429c-a0f7-9628913121f1",
+      "lobby-fd199d3f-7c75-4c7a-86e2-1fb064fbcd5b"
     ],
     "names": [
       "阿明",
@@ -50,8 +50,8 @@
     "steps": 70,
     "rounds": 10,
     "scores": {
-      "阿明": 27,
-      "小美": 42
+      "阿明": 22,
+      "小美": 30
     }
   }
 }

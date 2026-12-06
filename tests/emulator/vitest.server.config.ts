@@ -19,6 +19,7 @@ export default defineConfig({
     environment: 'node',
     include: [
       'tests/emulator/full-game.test.ts',
+      'tests/emulator/lobby-full-game.test.ts',
       'tests/emulator/current-state.test.ts',
       'tests/emulator/rule-fixes.test.ts',
       'tests/emulator/choice-effects.test.ts',

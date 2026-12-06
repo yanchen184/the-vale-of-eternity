@@ -43,6 +43,15 @@
 - **WHEN** 未使用大廳帳號的匿名玩家建房或加入
 - **THEN** 可自取名稱，原流程不變
 
+### Requirement: 大廳帳號完整對局
+
+兩個大廳帳號 SHALL 能從建房打到遊戲結束；行動紀錄每筆的 `playerId` 是大廳 uid、`playerName` 是該帳號的大廳暱稱。遊戲結束後，成員不能改分數、狀態、名稱或行動紀錄。
+
+#### Scenario: 結束後竄改
+
+- **WHEN** 遊戲結束後，大廳帳號改自己或對手的分數、把狀態改回等待、改名、改寫或刪除行動紀錄
+- **THEN** 資料庫規則拒絕，結果不變
+
 ### Requirement: 首頁大廳面板
 
 首頁 SHALL 顯示大廳帳號面板：未登入大廳時提供「登入遊戲王大廳」；已登入大廳時提供「以大廳帳號「暱稱」進入」；以大廳帳號進入後顯示暱稱與登出；換票失敗時以 alert 顯示原因且可重試。
@@ -71,6 +80,7 @@
 | 大廳換鑰匙 | — | `functions/src/lobby.test.ts` | 大廳換鑰匙、jwksFetcher | 通過 |
 | 名稱固定為大廳暱稱 | 規則模式 | `tests/emulator/lobby-rules.test.ts` | LOBBY-R1 至 LOBBY-R4 | 通過 |
 | 名稱固定為大廳暱稱 | 伺服器模式 | `tests/emulator/server/lobby.test.ts` | LOBBY-S4、LOBBY-S5 | 通過 |
+| 大廳帳號完整對局 | 規則模式與伺服器模式 | `tests/emulator/lobby-full-game.test.ts` | LOBBY-FULL-1 | 通過 |
 | 首頁大廳面板 | 完整對局與登出 | `tests/lobby/roundtrip.ui.ts` | LOBBY-UI | 通過 |
 | 缺口：尚未部署 | — | — | — | 無自動測試，見 `docs/lobby-sso.md` |
 

@@ -1,11 +1,12 @@
 /**
  * 每位測試玩家各自登入 Auth emulator，以自己的 ID token 呼叫 `gameAction`。
- * Auth emulator 接受未簽章的 custom token。
+ * Auth emulator 接受未簽章的 custom token。registerLobbyPlayer 登記過的 uid 帶大廳 claims（lobby、lobbyName）。
  */
 import { initializeApp } from 'firebase/app'
 import { connectAuthEmulator, getAuth, signInWithCustomToken, type Auth } from 'firebase/auth'
 import { connectFunctionsEmulator, getFunctions, httpsCallable, type HttpsCallable } from 'firebase/functions'
 import type { GameActionRequest } from '@/services/game-actions'
+import { lobbyNameOf } from '../firebase'
 
 function hostPort(value: string, name: string): [string, number] {
   const match = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(value)
@@ -21,6 +22,7 @@ const [fnHost, fnPort] = hostPort(functionsHost, 'functions emulator')
 const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
 
 function unsignedCustomToken(uid: string): string {
+  const lobbyName = lobbyNameOf(uid)
   const now = Math.floor(Date.now() / 1000)
   const payload = {
     iss: 'test@demo-voe.iam.gserviceaccount.com',
@@ -29,6 +31,7 @@ function unsignedCustomToken(uid: string): string {
     iat: now,
     exp: now + 3600,
     uid,
+    ...(lobbyName === undefined ? {} : { claims: { lobby: true, lobbyName } }),
   }
   return `${base64url({ alg: 'none', typ: 'JWT' })}.${base64url(payload)}.`
 }
