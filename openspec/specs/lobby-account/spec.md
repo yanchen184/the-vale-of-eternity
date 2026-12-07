@@ -2,86 +2,80 @@
 
 ## Purpose
 
-以遊戲王大廳帳號登入永恆山谷：大廳簽發的票證經 `lobbyLogin` 換成 Firebase 自訂 token，玩家以大廳暱稱建房、加入與對戰。本檔描述分支 `yanchen184/vale-lobby-sso` 的行為；名稱以「缺口」開頭的需求是已知限制，不是目標。
+永恆山谷只從遊戲王大廳登入：大廳帳號是唯一入口，名稱取大廳暱稱。資料庫身分仍是 Firebase 匿名登入，大廳帳號與匿名 uid 之間沒有伺服器端綁定。名稱以「缺口」開頭的需求是已知限制，不是目標。
 
 ## Requirements
 
-### Requirement: 票證換身分
+### Requirement: 入口只認大廳登入
 
-`lobbyLogin` SHALL 只接受大廳簽發、`aud` 含 `vale`、未過期、簽發者為 `LOBBY_ORIGIN` 的 ES256 票證，並回傳 uid 為 `lobby-<大廳帳號 id>`、claims 含 `lobby: true` 與 `lobbyName` 的自訂 token。
+首頁 SHALL 先向大廳 SDK 查詢登入狀態。未登入大廳、或連不到大廳時，單人遊戲、線上多人、創建遊戲、加入遊戲四個入口停用；`/multiplayer`、`/multiplayer/:gameId`、`/play`、`/game`、`/gameboard` 導回首頁。
 
-#### Scenario: 有效票證
+#### Scenario: 未登入直接開遊戲路徑
 
-- **WHEN** 已登入大廳的玩家送出 `aud=vale` 的票證
-- **THEN** 回傳 `lobby-<id>` 的自訂 token，同一大廳帳號每次登入都是同一個 uid
+- **WHEN** 未登入大廳的瀏覽器開啟 `/multiplayer` 或任一遊戲路徑
+- **THEN** 導回首頁，大廳面板狀態為 `signed-out`
+
+#### Scenario: 登入
+
+- **WHEN** 未登入的玩家按「登入遊戲王大廳」
+- **THEN** 轉到大廳 `login.html?return=<目前網址>`
+
+### Requirement: 名稱取大廳暱稱
+
+已登入大廳時，首頁與建房、加入畫面的名稱欄 SHALL 填入大廳暱稱且唯讀；單人模式 `/play` 的名稱欄同樣唯讀並取大廳暱稱。
+
+#### Scenario: 建房
+
+- **WHEN** 大廳暱稱為「甲」的玩家建房
+- **THEN** 名稱欄為「甲」，房間內玩家名稱為「甲」
+
+### Requirement: 首頁大廳面板
+
+首頁 SHALL 顯示大廳帳號面板，狀態為 `checking`、`signed-in`、`signed-out` 或 `unreachable`。已登入時顯示暱稱與登出；連不到大廳時顯示原因與重試。
+
+#### Scenario: 登出
+
+- **WHEN** 已登入的玩家按登出
+- **THEN** 大廳 session 清除、Firebase 登出，重新整理後面板仍是 `signed-out`，入口停用
+
+### Requirement: 資料庫身分
+
+遊戲 SHALL 以 Firebase 匿名登入取得資料庫身分；資料庫規則（`database.rules.json`）以匿名 uid 判斷房間成員與輪次，與未接大廳前相同，沒有放寬。
+
+#### Scenario: 進房
+
+- **WHEN** 已登入大廳的玩家建房或加入
+- **THEN** 以匿名 uid 寫入房間，名稱寫入後不能修改
+
+### Requirement: 缺口：暱稱不在伺服器端驗證
+
+資料庫 SHALL 不驗證玩家名稱是否等於大廳暱稱：繞過畫面直接以 REST 寫資料庫的匿名用戶可自取名稱。同一大廳帳號在不同瀏覽器是不同 uid。要在伺服器端綁定需部署 `lobbyLogin`（Cloud Functions，需 Blaze），或用 Identity Platform OIDC（需計費）。
+
+#### Scenario: 以 REST 建房
+
+- **WHEN** 匿名用戶不經畫面，以 REST 建房並自填名稱
+- **THEN** 寫入成功，名稱不受大廳約束
+
+### Requirement: 票證換身分（未啟用）
+
+`functions/src/lobby.ts` 的 `lobbyLogin` SHALL 只接受大廳簽發、`aud` 含 `vale`、未過期、簽發者為 `LOBBY_ORIGIN` 的 ES256 票證，回傳 uid 為 `lobby-<大廳帳號 id>`、claims 含 `lobby: true` 與 `lobbyName` 的自訂 token；`kid` 不在快取時重取 JWKS（60 秒內不重取，快取 10 分鐘）。前端目前不呼叫它，正式環境也未部署。
 
 #### Scenario: 錯票
 
 - **WHEN** 票證缺少、不是 JWT、簽章被竄改、`aud` 是別款遊戲、`kid` 不在大廳公鑰中或已過期
-- **THEN** 回傳 `unauthenticated`，訊息分別為「缺少大廳票證」「票證格式錯誤」「票證簽章無效」「票證不是給這款遊戲的」「找不到對應的大廳公鑰」「票證已過期」
-
-### Requirement: 大廳換鑰匙
-
-票證的 `kid` 不在快取的公鑰中時，`lobbyLogin` SHALL 重取一次 `/.well-known/jwks.json`；距上次取得不到 60 秒時不重取。公鑰快取 10 分鐘。
-
-#### Scenario: 新 kid
-
-- **WHEN** 大廳換了簽章金鑰，票證帶新的 `kid`
-- **THEN** 重取公鑰後驗證通過
-
-### Requirement: 名稱固定為大廳暱稱
-
-大廳帳號的玩家名稱 SHALL 等於 token 的 `lobbyName`；名稱寫入後任何帳號都不能修改。首頁與建房、加入畫面的名稱欄以大廳暱稱填入且唯讀。
-
-#### Scenario: 改名
-
-- **WHEN** 大廳帳號以 REST 改寫自己或別人在房間中的名稱
-- **THEN** 資料庫規則拒絕
-
-#### Scenario: 匿名玩家
-
-- **WHEN** 未使用大廳帳號的匿名玩家建房或加入
-- **THEN** 可自取名稱，原流程不變
-
-### Requirement: 大廳帳號完整對局
-
-兩個大廳帳號 SHALL 能從建房打到遊戲結束；行動紀錄每筆的 `playerId` 是大廳 uid、`playerName` 是該帳號的大廳暱稱。遊戲結束後，成員不能改分數、狀態、名稱或行動紀錄。
-
-#### Scenario: 結束後竄改
-
-- **WHEN** 遊戲結束後，大廳帳號改自己或對手的分數、把狀態改回等待、改名、改寫或刪除行動紀錄
-- **THEN** 資料庫規則拒絕，結果不變
-
-### Requirement: 首頁大廳面板
-
-首頁 SHALL 顯示大廳帳號面板：未登入大廳時提供「登入遊戲王大廳」；已登入大廳時提供「以大廳帳號「暱稱」進入」；以大廳帳號進入後顯示暱稱與登出；換票失敗時以 alert 顯示原因且可重試。
-
-#### Scenario: 登出
-
-- **WHEN** 大廳玩家按登出
-- **THEN** 大廳 session 清除、遊戲登出 Firebase，重新整理後面板仍是未登入
-
-### Requirement: 缺口：尚未部署
-
-正式環境 SHALL 尚未提供大廳登入：`lobbyLogin` 未部署，遊戲網站不在 `*.yanchen.app` 網域。
-
-#### Scenario: 正式網站
-
-- **WHEN** 開啟正式遊戲網站
-- **THEN** 大廳面板無法換票
+- **THEN** 回傳 `unauthenticated`
 
 ## Evidence and limits
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
 |---|---|---|---|---|
-| 票證換身分 | 有效票證 | `tests/emulator/server/lobby.test.ts` | LOBBY-S1、LOBBY-S2 | 通過 |
-| 票證換身分 | 錯票 | `tests/lobby/roundtrip.ui.ts` | LOBBY-UI | 通過（過期票證僅單元測試） |
-| 票證換身分 | 錯票、過期 | `functions/src/lobby.test.ts` | lobbyLogin、verifyTicket | 通過 |
-| 大廳換鑰匙 | — | `functions/src/lobby.test.ts` | 大廳換鑰匙、jwksFetcher | 通過 |
-| 名稱固定為大廳暱稱 | 規則模式 | `tests/emulator/lobby-rules.test.ts` | LOBBY-R1 至 LOBBY-R4 | 通過 |
-| 名稱固定為大廳暱稱 | 伺服器模式 | `tests/emulator/server/lobby.test.ts` | LOBBY-S4、LOBBY-S5 | 通過 |
-| 大廳帳號完整對局 | 規則模式與伺服器模式 | `tests/emulator/lobby-full-game.test.ts` | LOBBY-FULL-1 | 通過 |
-| 首頁大廳面板 | 完整對局與登出 | `tests/lobby/roundtrip.ui.ts` | LOBBY-UI | 通過 |
-| 缺口：尚未部署 | — | — | — | 無自動測試，見 `docs/lobby-sso.md` |
+| 入口只認大廳登入 | — | `tests/emulator/lobby-gate.ui.ts` | GATE-1 | 通過 |
+| 名稱取大廳暱稱 | — | `tests/emulator/current-state.ui.ts` | UI-1、UI-3、UI-4 | 通過 |
+| 首頁大廳面板 | 登入與登出 | `tests/emulator/lobby-gate.ui.ts` | GATE-2 | 通過 |
+| 資料庫身分 | 規則模式 | `tests/emulator/*.test.ts` | 規則模式全部測試 | 通過 |
+| 缺口：暱稱不在伺服器端驗證 | — | — | — | 無自動測試，依據為 `database.rules.json` 只對帶 `lobby` claim 的身分比對暱稱 |
+| 票證換身分（未啟用） | 有效票證 | `tests/emulator/server/lobby.test.ts` | LOBBY-S1、LOBBY-S2 | 通過 |
+| 票證換身分（未啟用） | 錯票、換鑰 | `functions/src/lobby.test.ts` | lobbyLogin、verifyTicket、jwksFetcher | 通過 |
 
-- `tests/lobby/roundtrip.ui.ts` 需要 game-lobby 的 `public/`（`LOBBY_PUBLIC`），CI 未執行。
+- 畫面測試以 `tests/lobby/fakeLobby.mjs` 當大廳，SDK 為 `tests/lobby/public/sdk/yc-game-auth.js`（複製自 game-lobby），在 CI 的 emulator job 執行。
+- 正式環境驗收見 `docs/lobby-sso.md`。

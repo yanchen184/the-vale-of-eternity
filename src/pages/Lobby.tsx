@@ -9,12 +9,11 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Play, User, Info, Library } from 'lucide-react'
 import { Button } from '@/components/ui'
+import { useLobbyUser } from '@/components/lobby-user-context'
 
 export function Lobby() {
   const navigate = useNavigate()
-  const [playerName, setPlayerName] = useState(
-    localStorage.getItem('playerName') || 'Player'
-  )
+  const playerName = useLobbyUser().name
   const [expansionMode, setExpansionMode] = useState(
     localStorage.getItem('expansionMode') === 'true'
   )
@@ -24,7 +23,7 @@ export function Lobby() {
     setIsLoading(true)
     try {
       // Save player name and expansion mode
-      localStorage.setItem('playerName', playerName || 'Player')
+      localStorage.setItem('playerName', playerName)
       localStorage.setItem('expansionMode', expansionMode.toString())
 
       // Navigate to unified game page (which creates Firebase game and redirects)
@@ -63,14 +62,13 @@ export function Lobby() {
             {/* Player Name */}
             <div>
               <label htmlFor="playerName" className="block text-sm text-slate-400 mb-2">
-                Your Name
+                Your Name（遊戲王大廳暱稱）
               </label>
               <input
                 id="playerName"
                 type="text"
                 value={playerName}
-                onChange={e => setPlayerName(e.target.value)}
-                placeholder="Enter your name..."
+                readOnly
                 className="w-full px-4 py-2 bg-slate-700 border border-slate-600 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-vale-500"
                 data-testid="player-name-input"
               />

@@ -71,10 +71,10 @@ async function playToResolution(browser: Browser, viewport?: Viewport): Promise<
 }
 
 test('UI-1 單人：從首頁進入，建立一人房間並進入選牌', async ({ browser }) => {
-  const page = await openPlayer(browser)
+  const page = await openPlayer(browser, { lobbyName: '甲' })
   await page.goto('')
   await page.getByText('單人遊戲', { exact: true }).click()
-  await page.getByTestId('player-name-input').fill('甲')
+  await expect(page.getByTestId('player-name-input')).toHaveValue('甲')
   await page.getByTestId('start-game-btn').click()
   await expect(page.getByTestId('hunting-phase')).toBeVisible()
   await expect(page.locator('[data-testid^="hunting-card-"]')).toHaveCount(2)
@@ -155,10 +155,10 @@ test('UI-7 兩人只靠畫面打完一局（第 10 回合或 60 分結束），�
 })
 
 test('UI-3 首頁「創建遊戲」「加入遊戲」：建房進等待室，第二人以房號加入，開局進選牌', async ({ browser }) => {
-  const [host, guest] = await Promise.all([openPlayer(browser), openPlayer(browser)])
+  const [host, guest] = await Promise.all([openPlayer(browser, { lobbyName: '甲' }), openPlayer(browser, { lobbyName: '乙' })])
   await host.goto('')
   await host.getByTestId('create-game-btn').click()
-  await host.getByTestId('player-name-input').fill('甲')
+  await expect(host.getByTestId('player-name-input')).toHaveValue('甲')
   await host.getByRole('button', { name: '創建', exact: true }).click()
   await expect(host).toHaveURL(/\/multiplayer\/[^/]+$/)
   await expect(host.getByTestId('waiting-room')).toBeVisible()
@@ -167,7 +167,7 @@ test('UI-3 首頁「創建遊戲」「加入遊戲」：建房進等待室，第
 
   await guest.goto('')
   await guest.getByTestId('join-game-btn').click()
-  await guest.getByTestId('player-name-input').fill('乙')
+  await expect(guest.getByTestId('player-name-input')).toHaveValue('乙')
   await guest.getByTestId('room-code-input').fill(roomCode)
   await guest.getByRole('button', { name: '加入', exact: true }).click()
   await expect(guest).toHaveURL(new RegExp(`/multiplayer/${gameIdOf(host)}$`))
@@ -181,9 +181,9 @@ test('UI-3 首頁「創建遊戲」「加入遊戲」：建房進等待室，第
 })
 
 test('UI-4 場上沒牌時結束回合，正常進結算再進第 2 回合', async ({ browser }) => {
-  const page = await openPlayer(browser)
+  const page = await openPlayer(browser, { lobbyName: '甲' })
   await page.goto('play')
-  await page.getByTestId('player-name-input').fill('甲')
+  await expect(page.getByTestId('player-name-input')).toHaveValue('甲')
   await page.getByTestId('start-game-btn').click()
   await expect(page.getByTestId('hunting-phase')).toBeVisible()
   for (let i = 0; i < 2; i++) {

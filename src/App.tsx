@@ -5,6 +5,7 @@
  */
 console.log('[App.tsx] v4.0.0 loaded - Unified Firebase Architecture')
 
+import { RequireLobby } from '@/components/RequireLobby'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Home, Lobby, Tutorial, CardGallery, GameBoard, MultiplayerGame } from '@/pages'
 import SinglePlayerGameUnified from '@/pages/SinglePlayerGameUnified'
@@ -28,13 +29,13 @@ function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           {/* Multiplayer Mode */}
-          <Route path="/multiplayer" element={<MultiplayerLobby />} />
-          <Route path="/multiplayer/:gameId" element={<MultiplayerGame />} />
+          <Route path="/multiplayer" element={<RequireLobby><MultiplayerLobby /></RequireLobby>} />
+          <Route path="/multiplayer/:gameId" element={<RequireLobby><MultiplayerGame /></RequireLobby>} />
           {/* Single Player Mode - Unified Firebase */}
-          <Route path="/play" element={<Lobby />} />
-          <Route path="/game" element={<SinglePlayerGameUnified />} />
+          <Route path="/play" element={<RequireLobby><Lobby /></RequireLobby>} />
+          <Route path="/game" element={<RequireLobby><SinglePlayerGameUnified /></RequireLobby>} />
           {/* New GameBoard with core UI components */}
-          <Route path="/gameboard" element={<GameBoard />} />
+          <Route path="/gameboard" element={<RequireLobby><GameBoard /></RequireLobby>} />
           {/* Legacy routes - redirect to new paths */}
           <Route path="/local" element={<Navigate to="/play" replace />} />
           <Route path="/game/local" element={<Navigate to="/game" replace />} />

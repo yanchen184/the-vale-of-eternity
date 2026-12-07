@@ -1,11 +1,11 @@
 /**
- * 多人模式的玩家身分：Firebase 匿名登入，或遊戲王大廳帳號（uid 為 lobby-<大廳 id>）。
+ * 多人模式的資料庫身分：Firebase 匿名登入。
  * database.rules.json 以 auth.uid 比對 playerId，用戶端無法改用別人的 id 寫入。
+ * 玩家是誰由遊戲王大廳決定（見 lobby.ts）；大廳帳號與匿名 uid 之間沒有伺服器端綁定。
  */
-import { signInAnonymously, signInWithCustomToken, signOut } from 'firebase/auth'
-import { httpsCallable } from 'firebase/functions'
-import { auth, functions } from '@/lib/firebase'
-import { lobbyLogout, lobbyTicket } from './lobby'
+import { signInAnonymously, signOut } from 'firebase/auth'
+import { auth } from '@/lib/firebase'
+import { lobbyLogout } from './lobby'
 
 /** 回傳目前瀏覽器的玩家 id；尚未登入時先匿名登入。 */
 export async function ensureSignedIn(): Promise<string> {
@@ -15,21 +15,7 @@ export async function ensureSignedIn(): Promise<string> {
   return user.uid
 }
 
-interface LobbyLoginResult {
-  token: string
-  uid: string
-  name: string
-}
-
-/** 以大廳帳號登入：大廳票證經 `lobbyLogin` 換成自訂 token。回傳 uid 與大廳暱稱。 */
-export async function signInWithLobby(): Promise<{ uid: string; name: string }> {
-  const ticket = await lobbyTicket()
-  const { data } = await httpsCallable<{ ticket: string }, LobbyLoginResult>(functions, 'lobbyLogin')({ ticket })
-  await signInWithCustomToken(auth, data.token)
-  return { uid: data.uid, name: data.name }
-}
-
-/** 登出大廳與本遊戲；大廳登出失敗不影響本遊戲登出。 */
+/** 登出大廳與本遊戲；大廳登出失敗不影響本遊戲登出。登出後下一位大廳帳號會拿到新的匿名 uid。 */
 export async function signOutLobby(): Promise<void> {
   try {
     await lobbyLogout()
@@ -37,13 +23,4 @@ export async function signOutLobby(): Promise<void> {
     console.warn('大廳登出失敗', error)
   }
   await signOut(auth)
-}
-
-/** 目前登入的大廳暱稱（自訂 token 的 lobbyName claim）；非大廳帳號回傳 null。 */
-export async function currentLobbyName(): Promise<string | null> {
-  await auth.authStateReady()
-  const user = auth.currentUser
-  if (!user) return null
-  const { claims } = await user.getIdTokenResult()
-  return claims.lobby === true && typeof claims.lobbyName === 'string' ? claims.lobbyName : null
 }
