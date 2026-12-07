@@ -9,8 +9,8 @@
 ## 測試環境設置
 
 ### 單人遊戲模式
-- 小惡魔會自動出現在初始手牌中
-- Ifrit 會出現在市場中（方便測試其他效果）
+- 適用 `SinglePlayerEngine`（只有 `/gameboard` 使用）；首頁的單人遊戲走多人服務
+- `initGame` 傳入 `forceTestCardsInMarket: true` 時，小惡魔放入初始手牌，Ifrit 放入市場
 
 ### 多人遊戲模式
 - 小惡魔正常出現在牌庫中
@@ -22,7 +22,7 @@
 
 ### 步驟 1：啟動遊戲
 1. 開啟單人遊戲模式
-2. **預期結果**：初始手牌中包含小惡魔卡片
+2. **預期結果**：以 `forceTestCardsInMarket: true` 開局時，初始手牌中包含小惡魔卡片
 
 ### 步驟 2：選擇神器
 1. 選擇任意神器
@@ -133,7 +133,7 @@
 - `pass()` - 檢測並進入結算階段
 - `processResolutionCard()` - 處理結算效果
 - `completeSettlement()` - 結算完成檢查
-- 初始手牌強制包含小惡魔 (測試模式)
+- `forceTestCardsInMarket: true` 時初始手牌包含小惡魔（預設 false）
 
 ### UI 組件
 - `Card.tsx` - 支援 `hasPendingResolution` prop
@@ -156,7 +156,7 @@
 ## 常見問題排查
 
 ### Q: 小惡魔沒有出現在初始手牌
-**A**: 檢查 `forceTestCardsInMarket` 參數是否為 `true` (預設值)
+**A**: `initGame` 的 `forceTestCardsInMarket` 預設為 `false`，要測小惡魔時需明確傳入 `true`
 
 ### Q: 呼吸效果沒有顯示
 **A**: 檢查以下項目：

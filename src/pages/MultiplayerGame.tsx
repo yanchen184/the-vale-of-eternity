@@ -9,13 +9,14 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useParams, useLocation, useNavigate } from 'react-router-dom'
 import { ref, onValue, off, get, update } from 'firebase/database'
 import { database } from '@/lib/firebase'
+import { ensureSignedIn } from '@/services/identity'
 import {
-  multiplayerGameService,
   type GameRoom,
   type PlayerState,
   type CardInstanceData,
   getElementSellValue,
 } from '@/services/multiplayer-game'
+import { multiplayerGameService, SERVER_ACTIONS } from '@/services/game-service'
 import { getCardById } from '@/data/cards/base-cards'
 import { EffectProcessor } from '@/services/effect-processor'
 import { ARTIFACTS_BY_ID } from '@/data/artifacts'
@@ -59,6 +60,29 @@ import { getBaseCardById } from '@/data/cards'
 import { type PlayerColor, PLAYER_COLORS } from '@/types/player-color'
 import { createEmptyStonePool, type StonePool } from '@/types/game'
 import { StoneType } from '@/types/cards'
+import type { FinalStanding } from '@/lib/final-ranking'
+import { stoneLimit } from '@/lib/card-rules'
+import {
+  freeSummonChainEnd, freeSummonOptions, type FreeSummonCard, type FreeSummonChoice, type InstantCheck,
+} from '@/lib/free-summon'
+import { FreeSummonModal, type FreeSummonRequest } from '@/components/game/FreeSummonModal'
+import { ChoiceEffectModal, type ChoiceEffectRequest } from '@/components/game/ChoiceEffectModal'
+import {
+  CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, COPY_CARD_IDS, choicePrompt, copiedChoicePrompt, instantChoiceAvailable,
+  type ChoiceContext, type EffectChoice,
+} from '@/lib/choice-effects'
+import { choiceCardLookup, playerChoiceContext, type ChoiceGameState } from '@/services/multiplayer-game'
+import { DLC_CARDS_BY_ID } from '@/data/dlc-cards'
+
+/** 與 index.css 的 .hand-panel--* 高度相同，讓固定在底部的手牌面板不蓋住可捲動內容的最後一段 */
+/** 分數軌 60 格，超過時標記翻面並從頭繞圈顯示 */
+const SCORE_TRACK_LENGTH = 60
+
+const HAND_PANEL_INSET = {
+  minimized: { body: 'pb-12 lg:pb-0', main: 'lg:pb-12' },
+  standard: { body: 'pb-[380px] lg:pb-0', main: 'lg:pb-[380px]' },
+  expanded: { body: 'pb-[640px] lg:pb-0', main: 'lg:pb-[640px]' },
+} as const
 
 // ============================================
 // TYPES
@@ -242,12 +266,16 @@ export function MultiplayerGame() {
   const [showScoreModal, setShowScoreModal] = useState(false)
   const [showAllFieldsModal, setShowAllFieldsModal] = useState(false)
   const [showSanctuaryModal, setShowSanctuaryModal] = useState(false)
-  const [scores, setScores] = useState<{ playerId: string; name: string; score: number }[]>([])
+  const [scores, setScores] = useState<(FinalStanding & { name: string })[]>([])
   // cardScale removed - now using FixedHandPanel with自適應 sizing
   const [handViewMode, setHandViewMode] = useState<'minimized' | 'standard' | 'expanded'>('standard')
   // Resolution phase modal state (v6.13.0)
   const [showResolutionModal, setShowResolutionModal] = useState(false)
   const [resolutionCard, setResolutionCard] = useState<CardInstance | null>(null)
+  const [freeSummonRequest, setFreeSummonRequest] = useState<FreeSummonRequest | null>(null)
+  const [choiceRequest, setChoiceRequest] = useState<ChoiceEffectRequest | null>(null)
+  /** 等玩家選完即時效果才送出的召喚 */
+  const [pendingSummon, setPendingSummon] = useState<{ cardInstanceId: string; freeSummon?: FreeSummonChoice; ctx: ChoiceContext } | null>(null)
 
   // Artifact action UI state (v6.15.0)
   const [showArtifactEffectModal, setShowArtifactEffectModal] = useState(false)
@@ -283,17 +311,30 @@ export function MultiplayerGame() {
     ? players.find(p => p.playerId === devModePlayerId)?.name || originalPlayerName
     : originalPlayerName
 
+  // 規則只讓房間成員讀取，登入完成後才訂閱
+  const [signedInUid, setSignedInUid] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    ensureSignedIn()
+      .then(uid => { if (active) setSignedInUid(uid) })
+      .catch(err => { if (active) setError(err instanceof Error ? err.message : '登入失敗') })
+    return () => { active = false }
+  }, [])
+
   // Validate required state
   useEffect(() => {
     if (!gameId || !playerId || !playerName || !roomCode) {
       console.error('[MultiplayerGame] Missing required state, redirecting...')
       navigate('/multiplayer')
+    } else if (signedInUid && signedInUid !== originalPlayerId) {
+      console.error('[MultiplayerGame] Signed-in player does not match this seat, redirecting...')
+      navigate('/multiplayer')
     }
-  }, [gameId, playerId, playerName, roomCode, navigate])
+  }, [gameId, playerId, playerName, roomCode, signedInUid, originalPlayerId, navigate])
 
   // Subscribe to game updates
   useEffect(() => {
-    if (!gameId) return
+    if (!gameId || !signedInUid) return
 
     console.log('[MultiplayerGame] Setting up Firebase listeners for game:', gameId)
     setIsLoading(true)
@@ -350,7 +391,10 @@ export function MultiplayerGame() {
       }
     }
 
-    onValue(gameRef, handleGameUpdate)
+    onValue(gameRef, handleGameUpdate, (err) => {
+      setError(err.message)
+      setIsLoading(false)
+    })
     onValue(playersRef, handlePlayersUpdate)
     onValue(cardsRef, handleCardsUpdate)
 
@@ -362,7 +406,7 @@ export function MultiplayerGame() {
         unsubscribeRef.current()
       }
     }
-  }, [gameId, playerId, navigate, showGameOverModal])
+  }, [gameId, signedInUid, playerId, navigate, showGameOverModal])
 
   // Sync showScoreModal from Firebase (controlled by current turn player)
   useEffect(() => {
@@ -502,23 +546,16 @@ export function MultiplayerGame() {
 
     try {
       play(SoundType.GAME_END)
-      const finalScores = await multiplayerGameService.calculateFinalScores(gameId)
-      const scoreList = finalScores.map((s) => ({
-        playerId: s.playerId,
-        name: players.find((p) => p.playerId === s.playerId)?.name ?? 'Unknown',
-        score: s.totalScore,
-      }))
-      scoreList.sort((a, b) => b.score - a.score)
+      const scoreList = await multiplayerGameService.calculateFinalScores(gameId)
       setScores(scoreList)
       setShowGameOverModal(true)
-      // Play victory sound if current player is the winner
-      if (scoreList[0]?.playerId === playerId) {
+      if (scoreList.some((s) => s.rank === 1 && s.playerId === playerId)) {
         setTimeout(() => play(SoundType.VICTORY), 500)
       }
     } catch (err) {
       console.error('[MultiplayerGame] Error calculating scores:', err)
     }
-  }, [gameId, players, play, playerId])
+  }, [gameId, play, playerId])
 
   // Convert card data to CardInstance format
   const convertToCardInstance = useCallback(
@@ -696,6 +733,13 @@ export function MultiplayerGame() {
     return mySelectedCardId !== null
   }, [mySelectedCardId])
 
+  const currentPlayerStoneLimit = useMemo(() => {
+    const fieldTemplates = (currentPlayer?.field ?? [])
+      .map(id => cards[id] && getBaseCardById(cards[id].cardId))
+      .filter((template): template is NonNullable<typeof template> => Boolean(template))
+    return stoneLimit(fieldTemplates)
+  }, [currentPlayer?.field, cards])
+
   // Player data for sidebar
   const playersSidebarData = useMemo((): PlayerSidebarData[] => {
     return players.map(player => ({
@@ -720,7 +764,7 @@ export function MultiplayerGame() {
       playerName: player.name,
       color: player.color || 'green',
       score: player.score ?? 0,
-      isFlipped: player.isFlipped ?? false,
+      isFlipped: (player.score ?? 0) > SCORE_TRACK_LENGTH,
     }))
   }, [players])
 
@@ -855,9 +899,7 @@ export function MultiplayerGame() {
     // If it's your turn, sync to Firebase so everyone sees it
     if (isYourTurn) {
       try {
-        await multiplayerGameService.updateGameRoom(gameId, {
-          showScoreModal: show
-        })
+        await multiplayerGameService.setScoreModalVisible(gameId, playerId, show)
       } catch (err: any) {
         console.error('Failed to sync score modal state:', err)
       }
@@ -888,14 +930,86 @@ export function MultiplayerGame() {
     [gameId, playerId, mySelectedCardId, play]
   )
 
+  const freeSummonCardOf = useCallback(
+    (instanceId: string): FreeSummonCard | undefined => {
+      const card = cards[instanceId]
+      const template = card && (getBaseCardById(card.cardId) ?? DLC_CARDS_BY_ID[card.cardId])
+      return template ? { element: card.element ?? template.element, effects: template.effects } : undefined
+    },
+    [cards]
+  )
+
+  const freeSummonViewOf = useCallback(
+    (instanceId: string) => {
+      const card = cards[instanceId]
+      const template = card && (getBaseCardById(card.cardId) ?? DLC_CARDS_BY_ID[card.cardId])
+      return template ? { cardId: card.cardId, nameTw: template.nameTw || template.name } : undefined
+    },
+    [cards]
+  )
+
+  const instantOk = useCallback<InstantCheck>(
+    (id, zones) => instantChoiceAvailable(id, zones, choiceCardLookup(cards)),
+    [cards]
+  )
+
+  const choiceGame = useMemo<ChoiceGameState | null>(
+    () =>
+      gameRoom && {
+        playerIds: gameRoom.playerIds ?? [],
+        discardIds: gameRoom.discardIds ?? [],
+        players: Object.fromEntries(players.map(p => [p.playerId, p])),
+        cards,
+      },
+    [gameRoom, players, cards]
+  )
+
+  const cardNameOf = useCallback(
+    (instanceId: string) => freeSummonViewOf(instanceId)?.nameTw ?? instanceId,
+    [freeSummonViewOf]
+  )
+
   const handleTameCard = useCallback(
-    async (cardInstanceId: string) => {
+    async (cardInstanceId: string, freeSummon?: FreeSummonChoice, effectChoices?: Record<string, EffectChoice>) => {
       if (!gameId || !playerId || !playerName) return
+
+      const summonZones = currentPlayer && {
+        hand: (currentPlayer.hand ?? []).filter(id => id !== cardInstanceId),
+        field: [...(currentPlayer.field ?? []), cardInstanceId],
+      }
+
+      if (!freeSummon && currentPlayer && summonZones) {
+        const request: FreeSummonRequest = {
+          summonedId: cardInstanceId,
+          zones: summonZones,
+          maxField: (gameRoom?.currentRound ?? 1) + (currentPlayer.zoneBonus || 0),
+        }
+        if (freeSummonOptions(request.summonedId, request.zones, request.maxField, freeSummonCardOf, instantOk)) {
+          setFreeSummonRequest(request)
+          return
+        }
+      }
+
+      if (!effectChoices && summonZones && choiceGame) {
+        const end = freeSummonChainEnd(cardInstanceId, summonZones, freeSummon)
+        const lastCardId = cards[end.lastId]?.cardId
+        if (lastCardId && CHOICE_INSTANT_CARD_IDS.includes(lastCardId)) {
+          const ctx = playerChoiceContext(choiceGame, playerId, end.lastId, end.zones)
+          const prompt = ctx && choicePrompt(lastCardId, ctx)
+          if (!ctx || !prompt) {
+            setError('目前無法完整執行這張牌的效果')
+            return
+          }
+          setPendingSummon({ cardInstanceId, freeSummon, ctx })
+          setChoiceRequest({ cardInstanceId: end.lastId, cardName: cardNameOf(end.lastId), phase: 'summon', prompt })
+          return
+        }
+      }
 
       try {
         const card = cards[cardInstanceId]
         play(SoundType.CARD_BUY)
-        await multiplayerGameService.tameCard(gameId, playerId, cardInstanceId)
+        await multiplayerGameService.tameCard(gameId, playerId, cardInstanceId, freeSummon, effectChoices)
 
         // Record action log
         if (card) {
@@ -1029,7 +1143,7 @@ export function MultiplayerGame() {
         setError(err.message || 'Failed to tame card')
       }
     },
-    [gameId, playerId, playerName, cards, play, currentPlayer]
+    [gameId, playerId, playerName, cards, play, currentPlayer, gameRoom?.currentRound, freeSummonCardOf, instantOk, choiceGame, cardNameOf]
   )
 
   const handleSellCard = useCallback(
@@ -1276,32 +1390,6 @@ export function MultiplayerGame() {
     }
   }, [gameId, playerId, playerName, play])
 
-  const handleScoreAdjust = useCallback(
-    async (targetPlayerId: string, newScore: number) => {
-      if (!gameId) return
-
-      try {
-        await multiplayerGameService.adjustPlayerScore(gameId, targetPlayerId, newScore)
-      } catch (err: any) {
-        setError(err.message || 'Failed to adjust score')
-      }
-    },
-    [gameId]
-  )
-
-  const handleFlipToggle = useCallback(
-    async (targetPlayerId: string) => {
-      if (!gameId) return
-
-      try {
-        await multiplayerGameService.togglePlayerFlip(gameId, targetPlayerId)
-      } catch (err: any) {
-        setError(err.message || 'Failed to toggle flip state')
-      }
-    },
-    [gameId]
-  )
-
   const handleTakeCoinFromBank = useCallback(
     async (coinType: StoneType) => {
       if (!gameId || !playerId) return
@@ -1413,20 +1501,71 @@ export function MultiplayerGame() {
   )
 
   const handleResolutionConfirm = useCallback(
-    async () => {
+    async (choice?: EffectChoice) => {
       if (!resolutionCard || !gameId || !playerId) return
 
-      console.log('[MultiplayerGame] Resolution confirmed - returning card to hand:', resolutionCard.instanceId)
+      const { cardId, instanceId } = resolutionCard
+      if (!choice && CHOICE_ACTIVE_CARD_IDS.includes(cardId) && choiceGame) {
+        const ctx = playerChoiceContext(choiceGame, playerId, instanceId)
+        const prompt = ctx && choicePrompt(cardId, ctx)
+        if (!prompt) {
+          setError('目前無法完整執行這張牌的效果')
+          return
+        }
+        setShowResolutionModal(false)
+        setChoiceRequest({ cardInstanceId: instanceId, cardName: cardNameOf(instanceId), phase: 'resolution', prompt })
+        return
+      }
 
       try {
-        await multiplayerGameService.processResolutionCard(gameId, playerId, resolutionCard.instanceId, true)
+        await multiplayerGameService.processResolutionCard(gameId, playerId, instanceId, true, choice)
         setShowResolutionModal(false)
         setResolutionCard(null)
       } catch (err: any) {
         setError(err.message || 'Failed to process resolution effect')
       }
     },
-    [resolutionCard, gameId, playerId]
+    [resolutionCard, gameId, playerId, choiceGame, cardNameOf]
+  )
+
+  const handleChoiceConfirm = useCallback(
+    (choice: EffectChoice) => {
+      const request = choiceRequest
+      setChoiceRequest(null)
+      if (!request) return
+      const finalChoice = request.copyOf ? { ...request.copyOf.parentChoice, copy: choice } : choice
+      const cardId = cards[request.cardInstanceId]?.cardId ?? ''
+      const ctx = request.phase === 'resolution'
+        ? choiceGame && playerId && playerChoiceContext(choiceGame, playerId, request.cardInstanceId)
+        : pendingSummon?.ctx
+      const targetId = choice.cardIds?.[0]
+      const copyPrompt = !request.copyOf && ctx && targetId && COPY_CARD_IDS.includes(cardId)
+        ? copiedChoicePrompt(cardId, ctx, targetId)
+        : null
+      if (copyPrompt && targetId) {
+        setChoiceRequest({ ...request, prompt: copyPrompt, copyOf: { parentChoice: choice, cardName: cardNameOf(targetId) } })
+        return
+      }
+      if (request.phase === 'resolution') {
+        void handleResolutionConfirm(finalChoice)
+        return
+      }
+      const summon = pendingSummon
+      setPendingSummon(null)
+      if (summon) void handleTameCard(summon.cardInstanceId, summon.freeSummon, { [request.cardInstanceId]: finalChoice })
+    },
+    [choiceRequest, pendingSummon, handleResolutionConfirm, handleTameCard, cards, choiceGame, playerId, cardNameOf]
+  )
+
+  const handleChoiceCancel = useCallback(() => {
+    if (choiceRequest?.phase === 'resolution') setShowResolutionModal(true)
+    setChoiceRequest(null)
+    setPendingSummon(null)
+  }, [choiceRequest])
+
+  const playerNameOf = useCallback(
+    (id: string) => players.find(p => p.playerId === id)?.name ?? id,
+    [players]
   )
 
   const handleResolutionSkip = useCallback(
@@ -2256,6 +2395,33 @@ export function MultiplayerGame() {
     <>
       <GameLayout
         testId="multiplayer-game"
+        bodyClassName={HAND_PANEL_INSET[handViewMode].body}
+        dock={
+          <>
+            <div className="w-full lg:fixed lg:bottom-4 lg:left-4 lg:z-50 lg:w-72">
+              <ActionLog
+                logs={gameRoom.actionLog || []}
+                playerColors={playerColors}
+                maxLogs={50}
+              />
+            </div>
+
+            <div className="self-end lg:fixed lg:bottom-4 lg:right-4 lg:z-50">
+              <button
+                type="button"
+                onClick={() => setShowMarketDiscardModal(true)}
+                className="flex items-center gap-2 px-4 py-3 rounded-lg bg-purple-600/90 border-2 border-purple-400/50 hover:bg-purple-500 hover:border-purple-300 hover:scale-105 active:scale-95 transition-all duration-200 shadow-xl"
+                data-testid="discard-pile-button"
+              >
+                <span className="text-sm font-semibold text-white">🗑️ 棄置牌堆</span>
+                <div className="flex items-center gap-1 bg-white/20 px-2 py-1 rounded-full">
+                  <span className="text-sm text-amber-300 font-bold">{discardedCards.length}</span>
+                  <span className="text-xs text-white">張</span>
+                </div>
+              </button>
+            </div>
+          </>
+        }
         header={
           <GameHeader
             roomCode={gameRoom.roomCode}
@@ -2319,17 +2485,13 @@ export function MultiplayerGame() {
               playerCoins: p.stones || createEmptyStonePool(),
             }))}
             currentPlayerId={playerId ?? ''}
-            currentPlayerStoneLimit={
-              // Simple check: base limit is 4
-              // Check if field contains Hestia (F001) to add +2
-              4 + ((currentPlayer?.field?.some(id => id.startsWith('F001-')) ? 2 : 0))
-            }
+            currentPlayerStoneLimit={currentPlayerStoneLimit}
             unprocessedActionCards={currentPlayer?.currentDrawnCards?.length || 0}
           />
         }
         scoreBar={null}
         mainContent={
-          <div className="w-full h-full overflow-auto custom-scrollbar">
+          <div className={cn('w-full h-full overflow-auto custom-scrollbar', HAND_PANEL_INSET[handViewMode].main)}>
             {/* Hunting Phase - Card Selection with Artifact Selection at Bottom (v5.11.0) */}
             {/* Seven-League Boots integration added in v5.22.0 */}
             {gameRoom.status === 'HUNTING' && (
@@ -2380,8 +2542,6 @@ export function MultiplayerGame() {
                 onHandCardDiscard={handleDiscardCard}
                 onCardReturn={handleReturnCard}
                 onCardDiscard={handleDiscardFieldCard}
-                onScoreAdjust={handleScoreAdjust}
-                onFlipToggle={handleFlipToggle}
                 canTameCard={() => true}
                 onCurrentCardMoveToHand={handleMoveCurrentDrawnCardToHand}
                 onCurrentCardSell={handleSellCurrentDrawnCard}
@@ -2415,8 +2575,6 @@ export function MultiplayerGame() {
                 onHandCardDiscard={handleDiscardCard}
                 onCardReturn={handleReturnCard}
                 onCardDiscard={handleDiscardFieldCard}
-                onScoreAdjust={handleScoreAdjust}
-                onFlipToggle={handleFlipToggle}
                 canTameCard={() => false}  // Cannot tame during resolution
                 resolutionMode={true}
                 pendingResolutionCards={pendingResolutionCards}
@@ -2477,11 +2635,8 @@ export function MultiplayerGame() {
         <div className="p-6 space-y-4">
           <ScoreTrack
             players={playerScores}
-            maxScore={60}
+            maxScore={SCORE_TRACK_LENGTH}
             currentPlayerId={playerId ?? ''}
-            onScoreAdjust={handleScoreAdjust}
-            allowAdjustment={isYourTurn}
-            onFlipToggle={handleFlipToggle}
           />
           {/* Score History - Show all players' score changes */}
           <ScoreHistory
@@ -2707,24 +2862,26 @@ export function MultiplayerGame() {
         <div className="text-center py-4">
           <h3 className="text-2xl font-bold text-vale-400 mb-6">最終分數</h3>
           <div className="space-y-3 mb-6">
-            {scores.map((player, index) => (
+            {scores.map((player) => (
               <div
                 key={player.playerId}
+                data-testid={`final-standing-${player.playerId}`}
                 className={cn(
                   'flex items-center justify-between p-4 rounded-lg',
-                  index === 0
+                  player.rank === 1
                     ? 'bg-amber-900/30 border border-amber-500'
                     : 'bg-slate-700/50 border border-slate-600'
                 )}
               >
                 <div className="flex items-center gap-3">
                   <span
+                    data-testid="final-rank"
                     className={cn(
                       'w-8 h-8 rounded-full flex items-center justify-center font-bold',
-                      index === 0 ? 'bg-amber-500 text-amber-900' : 'bg-slate-600 text-slate-300'
+                      player.rank === 1 ? 'bg-amber-500 text-amber-900' : 'bg-slate-600 text-slate-300'
                     )}
                   >
-                    {index + 1}
+                    {player.rank}
                   </span>
                   <span
                     className={cn(
@@ -2736,7 +2893,10 @@ export function MultiplayerGame() {
                     {player.playerId === playerId && ' (你)'}
                   </span>
                 </div>
-                <span className="text-2xl font-bold text-amber-400">{player.score}</span>
+                <div className="text-right">
+                  <span className="text-2xl font-bold text-amber-400" data-testid="final-score">{player.score}</span>
+                  <div className="text-xs text-slate-400">場上 {player.summonedCount} 隻</div>
+                </div>
               </div>
             ))}
           </div>
@@ -2904,8 +3064,28 @@ export function MultiplayerGame() {
           setResolutionCard(null)
         }}
         card={resolutionCard}
-        onConfirm={handleResolutionConfirm}
+        onConfirm={() => handleResolutionConfirm()}
         onSkip={handleResolutionSkip}
+      />
+
+      <ChoiceEffectModal
+        request={choiceRequest}
+        playerNameOf={playerNameOf}
+        onConfirm={handleChoiceConfirm}
+        onCancel={handleChoiceCancel}
+      />
+
+      <FreeSummonModal
+        request={freeSummonRequest}
+        cardOf={freeSummonCardOf}
+        viewOf={freeSummonViewOf}
+        instantOk={instantOk}
+        onConfirm={choice => {
+          const summonedId = freeSummonRequest?.summonedId
+          setFreeSummonRequest(null)
+          if (summonedId) handleTameCard(summonedId, choice)
+        }}
+        onCancel={() => setFreeSummonRequest(null)}
       />
 
       {/* Artifact Effect Modal (v6.15.0) */}
@@ -3003,31 +3183,6 @@ export function MultiplayerGame() {
         onViewModeChange={setHandViewMode}
       />
 
-      {/* Action Log - Fixed position in bottom-left */}
-      <div className="fixed bottom-4 left-4 z-50 w-96">
-        <ActionLog
-          logs={gameRoom.actionLog || []}
-          playerColors={playerColors}
-          maxLogs={50}
-        />
-      </div>
-
-      {/* Discard Pile Button - Fixed position in bottom-right */}
-      <div className="fixed bottom-4 right-4 z-50">
-        <button
-          type="button"
-          onClick={() => setShowMarketDiscardModal(true)}
-          className="flex items-center gap-2 px-4 py-3 rounded-lg bg-purple-600/90 border-2 border-purple-400/50 hover:bg-purple-500 hover:border-purple-300 hover:scale-105 active:scale-95 transition-all duration-200 shadow-xl"
-          data-testid="discard-pile-button"
-        >
-          <span className="text-sm font-semibold text-white">🗑️ 棄置牌堆</span>
-          <div className="flex items-center gap-1 bg-white/20 px-2 py-1 rounded-full">
-            <span className="text-sm text-amber-300 font-bold">{discardedCards.length}</span>
-            <span className="text-xs text-white">張</span>
-          </div>
-        </button>
-      </div>
-
       {/* Lightning Effect - v6.14.0 (for ON_TAME effects like Ifrit) */}
       <LightningEffect
         isActive={lightningEffect.isActive}
@@ -3057,16 +3212,14 @@ export function MultiplayerGame() {
           onEffectComplete={async () => {
             // Clear score gain effect from Firebase (all players will see it cleared)
             if (gameId) {
-              await update(ref(database, `games/${gameId}`), {
-                scoreGainEffect: null,
-              })
+              await multiplayerGameService.clearScoreGainEffect(gameId)
             }
           }}
         />
       )}
 
       {/* Dev Test Panel (v6.29.0) - Only in DEV mode */}
-      {import.meta.env.DEV && isDevTestPanelOpen && (
+      {import.meta.env.DEV && !SERVER_ACTIONS && isDevTestPanelOpen && (
         <DevTestPanel
           onClose={() => setDevTestPanelOpen(false)}
           onSummonCard={handleSummonCard}

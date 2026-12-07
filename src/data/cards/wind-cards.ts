@@ -21,14 +21,14 @@ import {
  */
 export const WIND_CARDS: readonly CardTemplate[] = [
   // ============================================
-  // Cost 0
+  // Cost 3
   // ============================================
   {
     id: 'A015',
     name: 'Dandelion Spirit',
     nameTw: '蒲公英精靈',
     element: Element.WIND,
-    cost: 0,
+    cost: 3,
     baseScore: 0,
     effects: [
       {
@@ -49,16 +49,12 @@ export const WIND_CARDS: readonly CardTemplate[] = [
     flavorTextTw: '隨風飄散的希望種子，帶來新的可能。',
     imageUrl: '200px-Dandelionspirit.webp',
   },
-
-  // ============================================
-  // Cost 2
-  // ============================================
   {
     id: 'A001',
     name: 'Harpy',
     nameTw: '鷹身女妖',
     element: Element.WIND,
-    cost: 2,
+    cost: 3,
     baseScore: 3,
     effects: [
       {
@@ -174,8 +170,8 @@ export const WIND_CARDS: readonly CardTemplate[] = [
       {
         type: EffectType.ACTIVATE_ALL_PERMANENT,
         trigger: EffectTrigger.ON_TAME,
-        description: 'Activate all available permanent effects of cards in your area.',
-        descriptionTw: '觸發你場上所有可用的永久效果。',
+        description: 'Activate all available resolution (active) effects of your summoned cards, in the order you choose.',
+        descriptionTw: '依你選的順序，發動你場上所有可發動的結算效果。',
       },
     ],
     flavorText: 'Your wish is my command.',
@@ -253,8 +249,8 @@ export const WIND_CARDS: readonly CardTemplate[] = [
         type: EffectType.COPY_INSTANT_EFFECT,
         trigger: EffectTrigger.ON_TAME,
         description:
-          'Copy one instant effect of another card in your area and activate it.',
-        descriptionTw: '複製你場上另 1 張卡的即時效果並觸發。',
+          'Resolution: copy the resolution (active) effect of another of your summoned cards and activate it.',
+        descriptionTw: '結算時：複製你場上另 1 張卡的結算效果並發動。',
       },
     ],
     flavorText: 'Unlimited power!',
@@ -407,8 +403,6 @@ export const WIND_CARDS: readonly CardTemplate[] = [
  * Wind cards by cost for quick lookup
  */
 export const WIND_CARDS_BY_COST = {
-  0: WIND_CARDS.filter((card) => card.cost === 0),
-  2: WIND_CARDS.filter((card) => card.cost === 2),
   3: WIND_CARDS.filter((card) => card.cost === 3),
   4: WIND_CARDS.filter((card) => card.cost === 4),
   5: WIND_CARDS.filter((card) => card.cost === 5),

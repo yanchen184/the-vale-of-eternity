@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FIREBASE_TOOLS: firebase-tools@15.34.0
+  OPENSPEC: '@fission-ai/openspec@2.3.0'
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: 'npm'
+      - run: npm ci
+      - name: Unit tests
+        run: npx vitest run --silent
+      - name: Build (tsc + vite)
+        run: npm run build
+      - name: OpenSpec
+        run: npx -y "$OPENSPEC" validate --specs --strict --no-interactive
+
+  emulator:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm ci --prefix functions
+      - run: npm --prefix functions run build
+      - run: npx playwright install --with-deps chromium
+      - name: Emulator tests (server actions)
+        run: npx -y "$FIREBASE_TOOLS" emulators:exec --config firebase.server.json --only database,auth,functions --project demo-voe "npx vitest run --config tests/emulator/vitest.server.config.ts"
+      - name: Emulator tests (rules enforced)
+        run: npx -y "$FIREBASE_TOOLS" emulators:exec --only database,auth --project demo-voe "npx vitest run --config tests/emulator/vitest.config.ts"
+      - name: Emulator UI tests
+        run: npx -y "$FIREBASE_TOOLS" emulators:exec --only database,auth --project demo-voe "npx playwright test --config tests/emulator/playwright.config.ts --reporter=line"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: emulator-ui-results
+          path: node_modules/.cache/emulator-ui
+          retention-days: 7

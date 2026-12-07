@@ -5,7 +5,7 @@
  */
 console.log('[pages/Home.tsx] v2.2.0 loaded')
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Swords,
@@ -20,10 +20,12 @@ import {
 } from 'lucide-react'
 import { Button, Input, Modal } from '@/components/ui'
 import { useLobbyStore, useToastStore } from '@/stores'
-import { signInAnon, getStoredPlayerName, setStoredPlayerName } from '@/services/auth'
-import { createGame, joinGame } from '@/services/game'
+import { getStoredPlayerName, setStoredPlayerName } from '@/services/auth'
+import { ensureSignedIn } from '@/services/identity'
+import { multiplayerGameService } from '@/services/game-service'
 import { APP_VERSION } from '@/data/constants'
 import { cn } from '@/lib/utils'
+import { LobbyAccountPanel } from '@/components/LobbyAccountPanel'
 
 // ============================================
 // SUB COMPONENTS
@@ -141,6 +143,9 @@ export function Home() {
   const [tempName, setTempName] = useState('')
   const [maxPlayers, setMaxPlayers] = useState<2 | 3 | 4>(4)
   const [useExpansion, setUseExpansion] = useState(false)
+  /** 以大廳帳號進入時的大廳暱稱；有值時玩家名稱固定為它。 */
+  const [lobbyName, setLobbyName] = useState<string | null>(null)
+  const name = lobbyName ?? tempName
 
   // Load stored player name on mount
   useEffect(() => {
@@ -151,25 +156,41 @@ export function Home() {
     }
   }, [setPlayerName])
 
+  const handleLobbyName = useCallback(
+    (value: string | null) => {
+      setLobbyName(value)
+      if (value) setPlayerName(value)
+    },
+    [setPlayerName]
+  )
+
+  const nameInputProps = lobbyName
+    ? { readOnly: true, helperText: '已用遊戲王大廳帳號登入，名稱使用大廳暱稱' }
+    : { onChange: (e: React.ChangeEvent<HTMLInputElement>) => setTempName(e.target.value) }
+
   const handleCreateGame = async () => {
-    if (!tempName.trim()) {
+    if (!name.trim()) {
       toast.error('請輸入玩家名稱')
       return
     }
 
     setLoading(true)
     try {
-      const user = await signInAnon()
-      setPlayerName(tempName)
-      setStoredPlayerName(tempName)
+      const playerId = await ensureSignedIn()
+      setPlayerName(name)
+      if (!lobbyName) setStoredPlayerName(name)
 
-      const game = await createGame(user.uid, tempName, {
+      const { gameId, roomCode: newRoomCode } = await multiplayerGameService.createRoom(
+        playerId,
+        name,
         maxPlayers,
-        useExpansion,
-      })
+        useExpansion
+      )
 
-      toast.success(`房間已創建！代碼：${game.roomCode}`)
-      navigate(`/lobby/${game.id}`)
+      toast.success(`房間已創建！代碼：${newRoomCode}`)
+      navigate(`/multiplayer/${gameId}`, {
+        state: { playerId, playerName: name, roomCode: newRoomCode, isHost: true },
+      })
     } catch (error) {
       toast.error('創建房間失敗')
       console.error(error)
@@ -180,7 +201,7 @@ export function Home() {
   }
 
   const handleJoinGame = async () => {
-    if (!tempName.trim()) {
+    if (!name.trim()) {
       toast.error('請輸入玩家名稱')
       return
     }
@@ -191,20 +212,17 @@ export function Home() {
 
     setLoading(true)
     try {
-      const user = await signInAnon()
-      setPlayerName(tempName)
-      setStoredPlayerName(tempName)
+      const playerId = await ensureSignedIn()
+      setPlayerName(name)
+      if (!lobbyName) setStoredPlayerName(name)
 
-      const game = await joinGame(roomCode.toUpperCase(), user.uid, tempName)
-      if (!game) {
-        toast.error('找不到房間')
-        setLoading(false)
-        return
-      }
+      const gameId = await multiplayerGameService.joinRoom(roomCode, playerId, name)
 
       toast.success('成功加入房間！')
       setShowJoinModal(false)
-      navigate(`/lobby/${game.id}`)
+      navigate(`/multiplayer/${gameId}`, {
+        state: { playerId, playerName: name, roomCode, isHost: false },
+      })
     } catch (error) {
       const message = error instanceof Error ? error.message : '加入房間失敗'
       toast.error(message)
@@ -268,6 +286,8 @@ export function Home() {
       {/* Main content */}
       <main className="relative flex-1 flex flex-col items-center justify-center gap-4 p-4 pb-8">
         <div className="w-full max-w-lg space-y-3">
+          <LobbyAccountPanel onLobbyName={handleLobbyName} />
+
           {/* Primary Action: Single Player Game */}
           <MenuButton
             icon={<Gamepad2 className="w-6 h-6 text-vale-400" />}
@@ -392,8 +412,8 @@ export function Home() {
           <Input
             label="玩家名稱"
             placeholder="輸入你的名稱"
-            value={tempName}
-            onChange={(e) => setTempName(e.target.value)}
+            value={name}
+            {...nameInputProps}
             maxLength={20}
             data-testid="player-name-input"
           />
@@ -459,8 +479,8 @@ export function Home() {
           <Input
             label="玩家名稱"
             placeholder="輸入你的名稱"
-            value={tempName}
-            onChange={(e) => setTempName(e.target.value)}
+            value={name}
+            {...nameInputProps}
             maxLength={20}
             data-testid="player-name-input"
           />

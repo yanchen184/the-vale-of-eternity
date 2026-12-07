@@ -5,7 +5,9 @@
 console.log('[firebase.ts] v1.2.0 loaded')
 
 import { initializeApp } from 'firebase/app'
+import { getAuth } from 'firebase/auth'
 import { getDatabase, connectDatabaseEmulator } from 'firebase/database'
+import { getFunctions } from 'firebase/functions'
 
 const firebaseConfig = {
   apiKey: "AIzaSyBVkl66EYpcIaSM46XhQZB_yWwVVd8dUhw",
@@ -24,6 +26,12 @@ const singlePlayerApp = initializeApp(firebaseConfig, 'single-player')
 
 // Multiplayer database (production Firebase)
 export const database = getDatabase(app)
+
+/** 多人模式以匿名登入的 uid 當玩家 id，資料庫規則據此檢查身分。 */
+export const auth = getAuth(app)
+
+/** 伺服器權威模式（VITE_SERVER_ACTIONS=true）呼叫的 Cloud Functions。 */
+export const functions = getFunctions(app, 'asia-southeast1')
 console.log('[Firebase] Multiplayer database using production Firebase')
 
 // Single-player database (local emulator)

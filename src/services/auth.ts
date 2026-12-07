@@ -16,7 +16,7 @@ export interface LocalUser {
  * Get or create local user ID
  */
 export function getOrCreateUserId(): LocalUser {
-  let storedUser = localStorage.getItem(STORAGE_KEYS.USER_ID)
+  const storedUser = localStorage.getItem(STORAGE_KEYS.USER_ID)
 
   if (storedUser) {
     try {

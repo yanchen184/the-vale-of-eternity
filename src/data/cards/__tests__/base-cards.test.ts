@@ -21,6 +21,7 @@ import {
 } from '@/data/cards/base-cards'
 import { Element, EffectType } from '@/types/cards'
 import { getCardImagePath, hasCardImage, getCardImageCount } from '@/lib/card-images'
+import { ALL_DLC_CARDS } from '@/data/dlc-cards'
 
 describe('Base Cards Data', () => {
   describe('Card Count Validation', () => {
@@ -185,8 +186,11 @@ describe('Base Cards Data', () => {
   })
 
   describe('Card Image Mapping', () => {
-    it('should have image mappings for all 70 cards', () => {
-      expect(getCardImageCount()).toBe(70)
+    it('should have image mappings for the 70 base cards and every DLC card', () => {
+      expect(getCardImageCount()).toBe(70 + ALL_DLC_CARDS.length)
+      ALL_DLC_CARDS.forEach(card => {
+        expect(hasCardImage(card.id)).toBe(true)
+      })
     })
 
     it('should have image paths for all card IDs', () => {

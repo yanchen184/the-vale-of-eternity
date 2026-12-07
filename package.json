@@ -16,6 +16,7 @@
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",
     "test:all": "npm run test:run && npm run test:e2e",
+    "test:lobby": "npm --prefix functions run build && firebase emulators:exec --config firebase.lobby.json --only database,auth,functions --project demo-voe \"npx playwright test --config tests/lobby/playwright.config.ts\"",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\""
   },
   "dependencies": {

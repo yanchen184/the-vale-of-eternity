@@ -261,26 +261,39 @@ describe('useGameStore', () => {
     })
 
     describe('pass', () => {
-      it('should transition back to DRAW phase', () => {
-        const { pass } = useGameStore.getState()
+      const keepCurrentTurnCards = () => {
+        const { gameState, moveCurrentCardToHand } = useGameStore.getState()
+        for (const card of gameState?.player.currentTurnCards ?? []) {
+          act(() => {
+            moveCurrentCardToHand(card.instanceId)
+          })
+        }
+      }
+
+      it('should move to the SCORE (settlement) phase', () => {
+        keepCurrentTurnCards()
 
         act(() => {
-          pass()
+          useGameStore.getState().pass()
+        })
+
+        const { gameState } = useGameStore.getState()
+        expect(gameState?.phase).toBe(SinglePlayerPhase.SCORE)
+      })
+
+      it('completeSettlement returns to DRAW and increments round', () => {
+        const roundBefore = useGameStore.getState().gameState?.round || 0
+        keepCurrentTurnCards()
+
+        act(() => {
+          useGameStore.getState().pass()
+        })
+        act(() => {
+          useGameStore.getState().completeSettlement()
         })
 
         const { gameState } = useGameStore.getState()
         expect(gameState?.phase).toBe(SinglePlayerPhase.DRAW)
-      })
-
-      it('should increment round', () => {
-        const roundBefore = useGameStore.getState().gameState?.round || 0
-        const { pass } = useGameStore.getState()
-
-        act(() => {
-          pass()
-        })
-
-        const { gameState } = useGameStore.getState()
         expect(gameState?.round).toBe(roundBefore + 1)
       })
     })

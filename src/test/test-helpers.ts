@@ -11,8 +11,50 @@ function generateTestId(): string {
   return `test-${++idCounter}-${Math.random().toString(36).slice(2, 10)}`
 }
 import { Element, EffectType, EffectTrigger, CardLocation } from '@/types/cards'
-import type { MVPGameState, MVPPlayerState } from '@/lib/game-engine'
-import { GamePhase } from '@/lib/game-engine'
+
+/** Two-player fixture shape accepted by the legacy functions in effect-system.ts. */
+export enum GamePhase {
+  SETUP = 'SETUP',
+  HUNTING = 'HUNTING',
+  ACTION = 'ACTION',
+  RESOLUTION = 'RESOLUTION',
+  GAME_END = 'GAME_END',
+}
+
+export interface MVPPlayerState {
+  id: string
+  name: string
+  index: 0 | 1
+  stones: number
+  stoneLimit: number
+  score: number
+  roundScore: number
+  hand: CardInstance[]
+  field: CardInstance[]
+  hasActedThisPhase: boolean
+  hasPassed: boolean
+}
+
+export interface MVPGameState {
+  gameId: string
+  version: string
+  phase: GamePhase
+  round: number
+  turn: number
+  players: [MVPPlayerState, MVPPlayerState]
+  currentPlayerIndex: 0 | 1
+  firstPlayerIndex: 0 | 1
+  deck: CardInstance[]
+  market: CardInstance[]
+  discardPile: CardInstance[]
+  huntingSelections: Array<{ playerIndex: 0 | 1; cardInstanceId: string; action: 'TAKE' | 'TAME'; stoneCost: number }>
+  actionsThisPhase: unknown[]
+  isGameOver: boolean
+  winner: 0 | 1 | 'draw' | null
+  endReason: 'SCORE_REACHED' | 'ROUNDS_COMPLETED' | null
+  createdAt: number
+  updatedAt: number
+}
 
 // ============================================
 // PLAYER FACTORIES

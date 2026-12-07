@@ -21,7 +21,6 @@ import {
   getEffectTriggerName,
 } from '../effect-system'
 import { Element, EffectType, EffectTrigger, CardLocation } from '@/types/cards'
-import type { MVPGameState, MVPPlayerState } from '../game-engine'
 import {
   createTestCard,
   createFireCard,
@@ -33,6 +32,8 @@ import {
   createScorePerDragonCard,
   createTestPlayer,
   createTestState,
+  type MVPGameState,
+  type MVPPlayerState,
 } from '@/test/test-helpers'
 
 // ============================================
@@ -558,13 +559,13 @@ describe('getEffectTriggerName', () => {
     expect(getEffectTriggerName(EffectTrigger.NONE)).toBe('無')
     expect(getEffectTriggerName(EffectTrigger.ON_TAME)).toBe('馴服時')
     expect(getEffectTriggerName(EffectTrigger.PERMANENT)).toBe('永久')
-    expect(getEffectTriggerName(EffectTrigger.ON_SCORE)).toBe('計分時')
+    expect(getEffectTriggerName(EffectTrigger.ON_SCORE)).toBe('回合結束')
   })
 
   it('should return English names when specified', () => {
     expect(getEffectTriggerName(EffectTrigger.NONE, false)).toBe('None')
     expect(getEffectTriggerName(EffectTrigger.ON_TAME, false)).toBe('On Tame')
     expect(getEffectTriggerName(EffectTrigger.PERMANENT, false)).toBe('Permanent')
-    expect(getEffectTriggerName(EffectTrigger.ON_SCORE, false)).toBe('On Score')
+    expect(getEffectTriggerName(EffectTrigger.ON_SCORE, false)).toBe('Turn End')
   })
 })

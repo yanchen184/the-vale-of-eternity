@@ -5,11 +5,22 @@
  */
 console.log('[components/game/RightSidebar.tsx] v5.5.0 loaded')
 
-import { memo, useRef, useCallback, useEffect } from 'react' // eslint-disable-line
+import { memo, useRef, useCallback, useEffect } from 'react'
 import { cn } from '@/lib/utils'
 import type { StonePool } from '@/types/game'
 import { createEmptyStonePool } from '@/types/game'
 import { StoneType } from '@/types/cards'
+import { countStones } from '@/lib/card-rules'
+
+const STONE_LABELS: Record<StoneType, string> = {
+  [StoneType.ONE]: '1 元',
+  [StoneType.THREE]: '3 元',
+  [StoneType.SIX]: '6 元',
+  [StoneType.WATER]: '水',
+  [StoneType.FIRE]: '火',
+  [StoneType.EARTH]: '土',
+  [StoneType.WIND]: '風',
+}
 import { BankArea } from './BankArea'
 import { PlayerCoinAreaCompact } from './PlayerCoinAreaCompact'
 import type { PlayerCoinAreaCompactRef } from './PlayerCoinAreaCompact'
@@ -169,14 +180,10 @@ export const RightSidebar = memo(function RightSidebar({
     })
   }, [allPlayers, animateCoin])
 
-  // Calculate current player's total coins (v3.1.0 - updated to use dynamic limit)
   const currentPlayerCoins = allPlayers?.find((p) => p.playerId === currentPlayerId)?.playerCoins
-  const currentPlayerTotalCoins = currentPlayerCoins
-    ? (currentPlayerCoins[StoneType.ONE] || 0) +
-      (currentPlayerCoins[StoneType.THREE] || 0) +
-      (currentPlayerCoins[StoneType.SIX] || 0)
-    : 0
+  const currentPlayerTotalCoins = countStones(currentPlayerCoins)
   const canTakeMoreCoins = currentPlayerTotalCoins < currentPlayerStoneLimit
+  const excessCoins = Math.max(0, currentPlayerTotalCoins - currentPlayerStoneLimit)
 
   // 處理從銀行拿取金幣 - 直接執行邏輯，動畫由 useEffect 自動觸發
   const handleTakeCoinFromBank = useCallback(
@@ -221,8 +228,7 @@ export const RightSidebar = memo(function RightSidebar({
   return (
     <aside
       className={cn(
-        // Fixed width sidebar - increased from w-72 to w-80
-        'w-80 flex-shrink-0',
+        'w-full lg:w-80 flex-shrink-0',
         // Background with gradient
         'bg-gradient-to-b from-amber-900/10 via-slate-900/40 to-slate-900/20',
         // Glass effect
@@ -252,6 +258,35 @@ export const RightSidebar = memo(function RightSidebar({
           onTakeCoin={handleTakeCoinFromBank}
         />
 
+        <div
+          className={cn(
+            'px-2 py-1 rounded text-xs text-center',
+            excessCoins > 0 ? 'bg-red-900/40 text-red-300 border border-red-500/60' : 'text-slate-400'
+          )}
+          data-testid="stone-limit-status"
+        >
+          {excessCoins > 0
+            ? `石頭 ${currentPlayerTotalCoins} / ${currentPlayerStoneLimit} 顆，請先丟回 ${excessCoins} 顆`
+            : `石頭 ${currentPlayerTotalCoins} / ${currentPlayerStoneLimit} 顆`}
+          {excessCoins > 0 && onReturnCoin && (
+            <div className="mt-1 flex flex-wrap justify-center gap-1">
+              {Object.values(StoneType)
+                .filter(type => (currentPlayerCoins?.[type] ?? 0) > 0)
+                .map(type => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => onReturnCoin(type)}
+                    className="px-2 py-0.5 rounded bg-red-700 hover:bg-red-600 text-white"
+                    data-testid={`discard-stone-${type}`}
+                  >
+                    丟 {STONE_LABELS[type]}（{currentPlayerCoins?.[type]}）
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+
         {/* Divider */}
         <div className="flex items-center gap-2 px-1">
           <div className="flex-1 h-px bg-gradient-to-r from-transparent via-slate-600/50 to-transparent" />
@@ -275,7 +310,7 @@ export const RightSidebar = memo(function RightSidebar({
                 isCurrentPlayer={player.playerId === currentPlayerId}
                 isPlayerTurn={player.playerId === currentPlayerId && isYourTurn}
                 onReturnCoin={
-                  player.playerId === currentPlayerId && onReturnCoin
+                  player.playerId === currentPlayerId && onReturnCoin && excessCoins > 0
                     ? handleReturnCoinToBank
                     : undefined
                 }

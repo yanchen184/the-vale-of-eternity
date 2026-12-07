@@ -28,6 +28,10 @@ export interface GameLayoutProps {
   showSidebars?: boolean
   /** Additional CSS classes for the container */
   className?: string
+  /** Additional CSS classes for the body (sidebars + main area) */
+  bodyClassName?: string
+  /** Below lg: stacked after the sidebars; at lg: children position themselves */
+  dock?: ReactNode
   /** Data test ID */
   testId?: string
 }
@@ -43,7 +47,7 @@ interface HeaderWrapperProps {
 const HeaderWrapper = memo(function HeaderWrapper({ children }: HeaderWrapperProps) {
   return (
     <header
-      className="h-14 flex-shrink-0 z-30"
+      className="lg:h-14 flex-shrink-0 z-30"
       data-testid="game-layout-header"
     >
       {children}
@@ -63,6 +67,8 @@ export const GameLayout = memo(function GameLayout({
   scoreBar,
   showSidebars = true,
   className,
+  bodyClassName,
+  dock,
   testId = 'game-layout',
 }: GameLayoutProps) {
   return (
@@ -82,11 +88,18 @@ export const GameLayout = memo(function GameLayout({
       {header && <HeaderWrapper>{header}</HeaderWrapper>}
 
       {/* Main Body - Fills Remaining Space */}
-      <div className="flex-1 flex overflow-hidden min-h-0">
+      <div
+        className={cn(
+          'flex-1 flex flex-col overflow-y-auto min-h-0',
+          'lg:flex-row lg:overflow-hidden',
+          bodyClassName
+        )}
+        data-testid="game-layout-body"
+      >
         {/* Left Sidebar - Fixed Width */}
         {showSidebars && leftSidebar && (
           <div
-            className="flex-shrink-0 overflow-hidden"
+            className="flex-shrink-0 lg:overflow-hidden order-2 lg:order-none"
             data-testid="game-layout-left-sidebar"
           >
             {leftSidebar}
@@ -95,7 +108,7 @@ export const GameLayout = memo(function GameLayout({
 
         {/* Central Game Area - Flexible Width */}
         <div
-          className="flex-1 overflow-hidden min-w-0"
+          className="flex-shrink-0 min-h-[60vh] min-w-0 order-1 lg:order-none lg:flex-1 lg:flex-shrink lg:min-h-0 lg:overflow-hidden"
           data-testid="game-layout-main"
         >
           {mainContent}
@@ -104,10 +117,16 @@ export const GameLayout = memo(function GameLayout({
         {/* Right Sidebar - Fixed Width */}
         {showSidebars && rightSidebar && (
           <div
-            className="flex-shrink-0 overflow-hidden"
+            className="flex-shrink-0 lg:overflow-hidden order-3 lg:order-none"
             data-testid="game-layout-right-sidebar"
           >
             {rightSidebar}
+          </div>
+        )}
+
+        {dock && (
+          <div className="order-4 flex flex-col gap-3 p-4 lg:contents" data-testid="game-layout-dock">
+            {dock}
           </div>
         )}
       </div>
@@ -204,13 +223,13 @@ export const GameHeader = memo(function GameHeader({
 }: GameHeaderProps) {
   return (
     <div
-      className="h-full bg-slate-800/90 backdrop-blur-sm border-b border-slate-700 px-4 flex items-center justify-between"
+      className="h-full bg-slate-800/90 backdrop-blur-sm border-b border-slate-700 px-4 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 whitespace-nowrap"
       data-testid="game-header"
     >
       {/* Left: Game Info */}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {/* Title & Room Code */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h1 className="text-lg font-bold text-slate-100 font-game hidden sm:block">
             永恆之谷
           </h1>
@@ -244,7 +263,7 @@ export const GameHeader = memo(function GameHeader({
 
       {/* Center: Turn Indicator + Action Buttons */}
       {phase !== 'WAITING' && phase !== 'ENDED' && (
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 lg:gap-3">
           <div
             className={cn(
               'px-4 py-1.5 rounded-lg text-sm font-medium border-2 transition-all',
@@ -315,7 +334,7 @@ export const GameHeader = memo(function GameHeader({
       )}
 
       {/* Right: Action Buttons */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {/* Card Scale Controls */}
         {cardScaleControls}
 

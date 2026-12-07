@@ -5,9 +5,10 @@
  */
 console.log('[pages/MultiplayerLobby.tsx] v4.2.0 loaded')
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { multiplayerGameService } from '@/services/multiplayer-game'
+import { multiplayerGameService } from '@/services/game-service'
+import { currentLobbyName, ensureSignedIn } from '@/services/identity'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { Input } from '@/components/ui/Input'
@@ -22,9 +23,20 @@ export const MultiplayerLobby: React.FC = () => {
   const [showJoinModal, setShowJoinModal] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
+  /** 以大廳帳號登入時，名稱固定為大廳暱稱。 */
+  const [lobbyLocked, setLobbyLocked] = useState(false)
 
-  // Generate random player ID on mount
-  const [playerId] = useState(() => `player_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`)
+  useEffect(() => {
+    let cancelled = false
+    void currentLobbyName().then(name => {
+      if (cancelled || !name) return
+      setPlayerName(name)
+      setLobbyLocked(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const handleCreateRoom = async () => {
     if (!playerName.trim()) {
@@ -36,6 +48,7 @@ export const MultiplayerLobby: React.FC = () => {
     setError('')
 
     try {
+      const playerId = await ensureSignedIn()
       const { gameId, roomCode: newRoomCode } = await multiplayerGameService.createRoom(
         playerId,
         playerName,
@@ -71,6 +84,7 @@ export const MultiplayerLobby: React.FC = () => {
     setError('')
 
     try {
+      const playerId = await ensureSignedIn()
       const gameId = await multiplayerGameService.joinRoom(roomCode, playerId, playerName)
 
       console.log(`[MultiplayerLobby] Joined room: ${roomCode}`)
@@ -229,6 +243,7 @@ export const MultiplayerLobby: React.FC = () => {
             <Input
               value={playerName}
               onChange={e => setPlayerName(e.target.value)}
+              readOnly={lobbyLocked}
               placeholder="請輸入您的名字"
               disabled={isLoading}
             />
@@ -328,6 +343,7 @@ export const MultiplayerLobby: React.FC = () => {
             <Input
               value={playerName}
               onChange={e => setPlayerName(e.target.value)}
+              readOnly={lobbyLocked}
               placeholder="請輸入您的名字"
               disabled={isLoading}
             />

@@ -215,7 +215,7 @@ export const WATER_CARDS: readonly CardTemplate[] = [
     name: 'Yuki Onna Exalted',
     nameTw: '崇高雪女',
     element: Element.WATER,
-    cost: 4,
+    cost: 3,
     baseScore: 6,
     effects: [
       {
@@ -264,16 +264,16 @@ export const WATER_CARDS: readonly CardTemplate[] = [
         type: EffectType.EARN_STONES,
         trigger: EffectTrigger.ON_TAME,
         stones: [{ type: StoneType.WATER, amount: 1 }],
-        description: 'Earn Water stone points.',
-        descriptionTw: '獲得水石頭分數。',
+        description: 'Earn 7 points.',
+        descriptionTw: '獲得 7 分。',
       },
       {
         type: EffectType.OPPONENT_DISCARD,
         trigger: EffectTrigger.ON_TAME,
         value: 1,
         description:
-          'A player of your choice discards one of their unsummoned cards.',
-        descriptionTw: '指定一位對手棄掉 1 張未召喚的卡。',
+          'Choose a player (you may choose yourself) who has a summoned Dragon card; that player discards one. If no one has one, this card cannot be summoned.',
+        descriptionTw: '指定一位場上有龍屬性牌的玩家（可指定自己），由該玩家棄掉其中 1 張；沒有人有時不能召喚。',
       },
     ],
     flavorText: 'Beast of the abyss.',
