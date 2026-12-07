@@ -291,10 +291,15 @@ export async function processNextResolutionCard(page: Page, request: APIRequestC
   return true
 }
 
-export async function resolutionTurn(page: Page, request: APIRequestContext, gameId: string, playerId: string): Promise<void> {
+/** 結算效果加的石頭可能在按完成時才顯示超量，此時丟掉超量再按一次。 */
+export async function resolutionTurn(page: Page, request: APIRequestContext, gameId: string, playerId: string, before: string): Promise<void> {
   for (let i = 0; i < 20 && (await processNextResolutionCard(page, request, gameId, playerId)); i++);
   await discardExcess(page)
   await page.getByTestId('finish-resolution-btn').click()
+  if (!(await turnChanged(request, gameId, before))) {
+    await discardExcess(page)
+    await page.getByTestId('finish-resolution-btn').click()
+  }
 }
 
 export interface StepResult {
@@ -318,7 +323,7 @@ export async function playStep(pages: Record<string, Page>, request: APIRequestC
   if (choosingArtifact) artifactId = await artifactTurn(page, room, playerId)
   else if (room.status === 'HUNTING') await huntTurn(page, request, gameId, before)
   if (room.status === 'ACTION') summoned = await actionTurn(page, request, gameId, playerId, before)
-  if (room.status === 'RESOLUTION') await resolutionTurn(page, request, gameId, playerId)
+  if (room.status === 'RESOLUTION') await resolutionTurn(page, request, gameId, playerId, before)
   if (!(await turnChanged(request, gameId, before, 15_000))) {
     await shot(page, `stuck-${room.status}-round${room.currentRound}`)
     const now = await fetchRoom(request, gameId)
