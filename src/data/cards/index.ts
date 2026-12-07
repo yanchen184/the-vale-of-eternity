@@ -50,6 +50,5 @@ export {
   hasCardImage,
   getAllCardImages,
   getCardImageCount,
-  preloadCardImages,
   getCardBackImage,
 } from '@/lib/card-images'

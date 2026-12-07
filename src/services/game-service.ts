@@ -1,16 +1,9 @@
 /**
- * 頁面使用的多人遊戲服務。
- * VITE_SERVER_ACTIONS=true 時，寫入動作改由 Cloud Function `gameAction` 執行；訂閱與讀取仍直接連資料庫。
+ * 頁面使用的多人遊戲服務：白名單內的動作送到對局伺服器執行，其餘（訂閱、讀取、計分）在瀏覽器執行，
+ * 讀取經 gameConnection 向伺服器取資料。
  */
-import { httpsCallable } from 'firebase/functions'
-import { functions } from '@/lib/firebase'
 import { multiplayerGameService as localService } from './multiplayer-game'
-import { createRemoteGameService, type GameActionRequest } from './game-actions'
+import { createRemoteGameService } from './game-actions'
+import { gameConnection } from './game-connection'
 
-export const SERVER_ACTIONS = import.meta.env.VITE_SERVER_ACTIONS === 'true'
-
-const gameAction = httpsCallable<GameActionRequest, unknown>(functions, 'gameAction')
-
-export const multiplayerGameService = SERVER_ACTIONS
-  ? createRemoteGameService(localService, request => gameAction(request).then(result => result.data))
-  : localService
+export const multiplayerGameService = createRemoteGameService(localService, request => gameConnection.action(request))

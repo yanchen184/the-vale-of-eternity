@@ -138,33 +138,33 @@
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
 |---|---|---|---|---|
-| 自動效果範圍 | CARD-1 | `tests/emulator/current-state.test.ts` | CARD-1 70 張牌中只有 14 張有標為已實作的效果 | 已驗 |
-| 自動效果範圍 | UNDO-3 | `tests/emulator/rule-fixes.test.ts` | UNDO-3 已結算即時效果的牌不能收回，分數與石頭不變 | 已驗 |
-| 自動效果範圍 | EFF-1 | `tests/emulator/rule-fixes.test.ts` | EFF-1 永恆龍 D010 由伺服器自動計分：場上水、火、龍 3 個家族得 12 分 | 已驗 |
-| 自動效果範圍 | ACT-6 | `tests/emulator/current-state.test.ts` | ACT-6 玩家不能自行改分或翻面：服務沒有這兩個方法，分數不變 | 已驗 |
-| 自動效果範圍 | SRV-6 | `tests/emulator/server/server-actions.test.ts` | SRV-6 白名單以外的方法與格式錯誤的參數被拒 | 已驗 |
+| 自動效果範圍 | CARD-1 | `tests/server/current-state.test.ts` | CARD-1 70 張牌中只有 14 張有標為已實作的效果 | 已驗 |
+| 自動效果範圍 | UNDO-3 | `tests/server/rule-fixes.test.ts` | UNDO-3 已結算即時效果的牌不能收回，分數與石頭不變 | 已驗 |
+| 自動效果範圍 | EFF-1 | `tests/server/rule-fixes.test.ts` | EFF-1 永恆龍 D010 由伺服器自動計分：場上水、火、龍 3 個家族得 12 分 | 已驗 |
+| 自動效果範圍 | ACT-6 | `tests/server/current-state.test.ts` | ACT-6 玩家不能自行改分或翻面：服務沒有這兩個方法，分數不變 | 已驗 |
+| 自動效果範圍 | SRV-6 | `tests/server/server-actions.test.ts` | SRV-6 白名單以外的方法與格式錯誤的參數被拒 | 已驗 |
 | 自動效果範圍 | 逐張計分 | `src/lib/__tests__/card-scoring.test.ts` | 35 項：即時、召喚觸發、結算效果、費用與龍卡棄牌屬性 | 已驗 |
-| 撤銷召喚 | UNDO-2 | `tests/emulator/rule-fixes.test.ts` | UNDO-2 前幾回合召喚的牌不能收回手牌 | 已驗 |
-| 撤銷召喚 | FREE-5b | `tests/emulator/rule-fixes.test.ts` | FREE-5b 免費召喚的龍卡已結算即時效果：得分且不能收回 | 已驗 |
-| 免費召喚 | FREE-1 | `tests/emulator/rule-fixes.test.ts` | FREE-1 龍蛋 D001：付龍蛋費用 3，棄掉龍蛋，免費召喚手牌的龍卡 D002 | 已驗 |
-| 龍蛋手牌沒有龍卡時的處理 | FREE-2 | `tests/emulator/rule-fixes.test.ts` | FREE-2 龍蛋 D001 手牌沒有龍卡：基本版與擴充版都不能召喚，狀態不變 | 已驗 |
-| 免費召喚 | FREE-3 | `tests/emulator/rule-fixes.test.ts` | FREE-3 幼年森靈 E001：棄 1 張手牌，免費召喚另 1 張；沒選擇時拒絕且不改狀態 | 已驗 |
-| 免費召喚 | FREE-4 | `tests/emulator/rule-fixes.test.ts` | FREE-4 幼年森靈 E001 免費召喚龍蛋 D001，龍蛋接著免費召喚龍卡 | 已驗 |
-| 免費召喚 | FREE-5 | `tests/emulator/rule-fixes.test.ts` | FREE-5 免費召喚上場、沒有自動即時效果的牌同回合收回手牌，不退石頭 | 已驗 |
-| 免費召喚 | FREE-6 | `tests/emulator/rule-fixes.test.ts` | FREE-6 幼年森靈 E001 免費召喚龍蛋 D001 但手牌沒有龍卡：拒絕且不改狀態；手牌只剩兩張龍蛋時不能召喚 | 已驗 |
-| 固定費用 | COST-5 | `tests/emulator/rule-fixes.test.ts` | COST-5 貝爾芬格 DLC_F006 在場時火屬性固定付 1：0 費的赫斯提亞 F001 也付 1 | 已驗 |
-| 固定費用 | COST-6 | `tests/emulator/rule-fixes.test.ts` | COST-6 貝爾芬格與飛馬同在場，伊夫利特 F007 仍付 1，不再 -1 | 已驗 |
-| 固定費用 | COST-7 | `tests/emulator/rule-fixes.test.ts` | COST-7 貝爾芬格不影響非火屬性：D002 費用 5，飛馬 -1 → 4 | 已驗 |
-| 選擇效果 | CHOICE-1 | `tests/emulator/choice-effects.test.ts` | CHOICE-1 E005 棄 1 張手牌得到其費用的分數；沒選或選了不在手上的牌時拒絕且不改狀態 | 已驗 |
-| 選擇效果 | CHOICE-2 | `tests/emulator/choice-effects.test.ts` | CHOICE-2 D007 收回另 1 張場上牌得到其費用的分數；場上沒有其他牌時不能召喚 | 已驗 |
-| 選擇效果 | CHOICE-3 | `tests/emulator/choice-effects.test.ts` | CHOICE-3 W010 選兩個不同選項：抽 1 張、得 4 分；重複選項拒絕 | 已驗 |
-| 選擇效果 | CHOICE-4 | `tests/emulator/choice-effects.test.ts` | CHOICE-4 選擇格式不正確時拒絕 | 已驗 |
-| 選擇效果 | CHOICE-5 | `tests/emulator/choice-effects.test.ts` | CHOICE-5 E003 從指定對手奪 1 分；指定自己時拒絕且不改狀態 | 已驗 |
-| 選擇效果 | CHOICE-6 | `tests/emulator/choice-effects.test.ts` | CHOICE-6 E007 失去 2 分換 1 顆 6 點石；分數不足的選項拒絕 | 已驗 |
-| 選擇效果 | CHOICE-7 | `tests/emulator/choice-effects.test.ts` | CHOICE-7 E012 從棄牌堆拿回 1 張土屬性牌 | 已驗 |
-| 選擇效果 | CHOICE-8 | `tests/emulator/choice-effects.test.ts` | CHOICE-8 E010 手牌是空的時不列入待處理，可以直接結束結算 | 已驗 |
-| 選擇效果 | CHOICE-UI-1 | `tests/emulator/choice.ui.ts` | CHOICE-UI-1 召喚 E005：視窗列出手牌，取消不送出；選 1 張費用 2 的牌棄掉後得 2 分 | 已驗 |
-| 選擇效果 | CHOICE-UI-2 | `tests/emulator/choice.ui.ts` | CHOICE-UI-2 結算 E003：返回會回到結算確認；選對手後奪 1 分 | 已驗 |
+| 撤銷召喚 | UNDO-2 | `tests/server/rule-fixes.test.ts` | UNDO-2 前幾回合召喚的牌不能收回手牌 | 已驗 |
+| 撤銷召喚 | FREE-5b | `tests/server/rule-fixes.test.ts` | FREE-5b 免費召喚的龍卡已結算即時效果：得分且不能收回 | 已驗 |
+| 免費召喚 | FREE-1 | `tests/server/rule-fixes.test.ts` | FREE-1 龍蛋 D001：付龍蛋費用 3，棄掉龍蛋，免費召喚手牌的龍卡 D002 | 已驗 |
+| 龍蛋手牌沒有龍卡時的處理 | FREE-2 | `tests/server/rule-fixes.test.ts` | FREE-2 龍蛋 D001 手牌沒有龍卡：基本版與擴充版都不能召喚，狀態不變 | 已驗 |
+| 免費召喚 | FREE-3 | `tests/server/rule-fixes.test.ts` | FREE-3 幼年森靈 E001：棄 1 張手牌，免費召喚另 1 張；沒選擇時拒絕且不改狀態 | 已驗 |
+| 免費召喚 | FREE-4 | `tests/server/rule-fixes.test.ts` | FREE-4 幼年森靈 E001 免費召喚龍蛋 D001，龍蛋接著免費召喚龍卡 | 已驗 |
+| 免費召喚 | FREE-5 | `tests/server/rule-fixes.test.ts` | FREE-5 免費召喚上場、沒有自動即時效果的牌同回合收回手牌，不退石頭 | 已驗 |
+| 免費召喚 | FREE-6 | `tests/server/rule-fixes.test.ts` | FREE-6 幼年森靈 E001 免費召喚龍蛋 D001 但手牌沒有龍卡：拒絕且不改狀態；手牌只剩兩張龍蛋時不能召喚 | 已驗 |
+| 固定費用 | COST-5 | `tests/server/rule-fixes.test.ts` | COST-5 貝爾芬格 DLC_F006 在場時火屬性固定付 1：0 費的赫斯提亞 F001 也付 1 | 已驗 |
+| 固定費用 | COST-6 | `tests/server/rule-fixes.test.ts` | COST-6 貝爾芬格與飛馬同在場，伊夫利特 F007 仍付 1，不再 -1 | 已驗 |
+| 固定費用 | COST-7 | `tests/server/rule-fixes.test.ts` | COST-7 貝爾芬格不影響非火屬性：D002 費用 5，飛馬 -1 → 4 | 已驗 |
+| 選擇效果 | CHOICE-1 | `tests/server/choice-effects.test.ts` | CHOICE-1 E005 棄 1 張手牌得到其費用的分數；沒選或選了不在手上的牌時拒絕且不改狀態 | 已驗 |
+| 選擇效果 | CHOICE-2 | `tests/server/choice-effects.test.ts` | CHOICE-2 D007 收回另 1 張場上牌得到其費用的分數；場上沒有其他牌時不能召喚 | 已驗 |
+| 選擇效果 | CHOICE-3 | `tests/server/choice-effects.test.ts` | CHOICE-3 W010 選兩個不同選項：抽 1 張、得 4 分；重複選項拒絕 | 已驗 |
+| 選擇效果 | CHOICE-4 | `tests/server/choice-effects.test.ts` | CHOICE-4 選擇格式不正確時拒絕 | 已驗 |
+| 選擇效果 | CHOICE-5 | `tests/server/choice-effects.test.ts` | CHOICE-5 E003 從指定對手奪 1 分；指定自己時拒絕且不改狀態 | 已驗 |
+| 選擇效果 | CHOICE-6 | `tests/server/choice-effects.test.ts` | CHOICE-6 E007 失去 2 分換 1 顆 6 點石；分數不足的選項拒絕 | 已驗 |
+| 選擇效果 | CHOICE-7 | `tests/server/choice-effects.test.ts` | CHOICE-7 E012 從棄牌堆拿回 1 張土屬性牌 | 已驗 |
+| 選擇效果 | CHOICE-8 | `tests/server/choice-effects.test.ts` | CHOICE-8 E010 手牌是空的時不列入待處理，可以直接結束結算 | 已驗 |
+| 選擇效果 | CHOICE-UI-1 | `tests/server/choice.ui.ts` | CHOICE-UI-1 召喚 E005：視窗列出手牌，取消不送出；選 1 張費用 2 的牌棄掉後得 2 分 | 已驗 |
+| 選擇效果 | CHOICE-UI-2 | `tests/server/choice.ui.ts` | CHOICE-UI-2 結算 E003：返回會回到結算確認；選對手後奪 1 分 | 已驗 |
 | 選擇效果 | 逐張驗證 | `src/lib/__tests__/choice-effects.test.ts` | 各張牌的可選目標、條件不成立、選擇不合法 | 已驗 |
 | 複製效果 | A008、D008 | `src/lib/__tests__/choice-effects.test.ts` | 複製類效果：可選目標、複製收回效果收回自己、被複製的效果再選一次、無可複製時照常召喚、只允許一層複製 | 已驗 |
 

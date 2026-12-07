@@ -1,0 +1,24 @@
+# 畫面測試用：本機 wrangler dev，靜態檔是以測試大廳位置建置的前端（見 playwright.config.ts）。
+name = "the-vale-of-eternity-ui-test"
+main = "ui-worker.ts"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "../../node_modules/.cache/vale-ui/site"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/__test/*"]
+
+[define]
+"import.meta.env" = '{"BASE_URL":"/","DEV":false,"PROD":true,"MODE":"production"}'
+
+[vars]
+LOBBY_ORIGIN = "http://localhost:8799"
+ALLOWED_ORIGINS = "http://localhost:5199"
+
+[[durable_objects.bindings]]
+name = "GAME_ROOM"
+class_name = "TestGameRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TestGameRoom"]

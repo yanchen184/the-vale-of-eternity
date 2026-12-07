@@ -26,7 +26,7 @@
 
 ### Requirement: 首頁建房與加入
 
-首頁「創建遊戲」與「加入遊戲」SHALL 使用與 `/multiplayer` 相同的房間格式與匿名登入身分：創建後進入 `/multiplayer/:gameId` 的等待室，其他玩家輸入房號加入同一間房。
+首頁「創建遊戲」與「加入遊戲」SHALL 使用與 `/multiplayer` 相同的房間格式與大廳帳號身分：創建後進入 `/multiplayer/:gameId` 的等待室，其他玩家輸入房號加入同一間房。
 
 #### Scenario: 從首頁建房並由第二人加入（UI-3）
 
@@ -58,12 +58,12 @@
 
 ### Requirement: 從畫面打完一局
 
-兩位玩家 SHALL 能只靠畫面操作打完 10 回合，超過石頭上限時從畫面丟石頭，結束畫面顯示的名次與分數和資料庫一致。
+兩位玩家 SHALL 能只靠畫面操作打完一局（第 10 回合或有人達 60 分結束），超過石頭上限時從畫面丟石頭，結束畫面顯示的名次與分數和資料庫一致。
 
 #### Scenario: 完整對局（UI-7）
 
 - **WHEN** 每回合選牌、賣牌、超過上限先丟石頭、收牌、付得起就召喚、結束回合並完成結算
-- **THEN** 第 10 回合後顯示「遊戲結束」，名次、分數與玩家名稱和資料庫相同
+- **THEN** 達結束條件後顯示「遊戲結束」，名次、分數與玩家名稱和資料庫相同
 
 ### Requirement: 3 人與 4 人桌
 
@@ -96,17 +96,17 @@
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
 |---|---|---|---|---|
-| 單人入口 | UI-1 | `tests/emulator/current-state.ui.ts` | UI-1 單人：從首頁進入，建立一人房間並進入選牌 | 已驗 |
-| 兩人第一回合 | UI-2 | `tests/emulator/current-state.ui.ts` | UI-2 兩人：建房、選牌、賣牌、召喚、結算，進入第 2 回合（視窗 2560×1440） | 已驗 |
-| 首頁建房與加入 | UI-3 | `tests/emulator/current-state.ui.ts` | UI-3 首頁「創建遊戲」「加入遊戲」：建房進等待室，第二人以房號加入，開局進選牌 | 已驗 |
-| 空場地結束回合 | UI-4 | `tests/emulator/current-state.ui.ts` | UI-4 場上沒牌時結束回合，正常進結算再進第 2 回合 | 已驗 |
-| 操作按鈕不被遮擋 | UI-5 | `tests/emulator/current-state.ui.ts` | UI-5 1440×900 與 1920×1080 的標準、縮小模式都點得到「完成結算」 | 已驗 |
-| 操作按鈕不被遮擋 | UI-6 | `tests/emulator/current-state.ui.ts` | UI-6 手機 390×844：建房、選牌、賣牌、召喚、結算都點得到，畫面不需橫向捲動 | 已驗 |
-| 從畫面打完一局 | UI-7 | `tests/emulator/current-state.ui.ts` | UI-7 兩人只靠畫面打完 10 回合，結束畫面的名次與分數對得上資料庫 | 已驗 |
-| 3 人與 4 人桌 | TABLE-3 | `tests/emulator/table.ui.ts` | TABLE-3 3 人：每一頁都顯示所有玩家，打完第 1 回合進第 2 回合 | 已驗 |
-| 3 人與 4 人桌 | TABLE-4 | `tests/emulator/table.ui.ts` | TABLE-4 4 人：每一頁都顯示所有玩家，打完第 1 回合進第 2 回合 | 已驗 |
-| 重新整理後還原 | RECONNECT-1 | `tests/emulator/table.ui.ts` | RECONNECT-1 行動階段重新整理頁面，手牌、場上、石頭與輪次照資料庫還原，並能繼續打完回合 | 已驗 |
-| 從畫面打完擴充版一局 | EXP-1 | `tests/emulator/table.ui.ts` | EXP-1 擴充版兩人只靠畫面打完：每回合選神器，第 10 回合或 80 分結束，結束畫面對得上資料庫 | 已驗 |
+| 單人入口 | UI-1 | `tests/server/current-state.ui.ts` | UI-1 單人：從首頁進入，建立一人房間並進入選牌 | 已驗 |
+| 兩人第一回合 | UI-2 | `tests/server/current-state.ui.ts` | UI-2 兩人：建房、選牌、賣牌、召喚、結算，進入第 2 回合（視窗 2560×1440） | 已驗 |
+| 首頁建房與加入 | UI-3 | `tests/server/current-state.ui.ts` | UI-3 首頁「創建遊戲」「加入遊戲」：建房進等待室，第二人以房號加入，開局進選牌 | 已驗 |
+| 空場地結束回合 | UI-4 | `tests/server/current-state.ui.ts` | UI-4 場上沒牌時結束回合，正常進結算再進第 2 回合 | 已驗 |
+| 操作按鈕不被遮擋 | UI-5 | `tests/server/current-state.ui.ts` | UI-5 1440×900 與 1920×1080 的標準、縮小模式都點得到「完成結算」 | 已驗 |
+| 操作按鈕不被遮擋 | UI-6 | `tests/server/current-state.ui.ts` | UI-6 手機 390×844：建房、選牌、賣牌、召喚、結算都點得到，畫面不需橫向捲動 | 已驗 |
+| 從畫面打完一局 | UI-7 | `tests/server/current-state.ui.ts` | UI-7 兩人只靠畫面打完一局（第 10 回合或 60 分結束），結束畫面的名次與分數對得上資料庫 | 已驗 |
+| 3 人與 4 人桌 | TABLE-3 | `tests/server/table.ui.ts` | TABLE-3 3 人：每一頁都顯示所有玩家，打完第 1 回合進第 2 回合 | 已驗 |
+| 3 人與 4 人桌 | TABLE-4 | `tests/server/table.ui.ts` | TABLE-4 4 人：每一頁都顯示所有玩家，打完第 1 回合進第 2 回合 | 已驗 |
+| 重新整理後還原 | RECONNECT-1 | `tests/server/table.ui.ts` | RECONNECT-1 行動階段重新整理頁面，手牌、場上、石頭與輪次照資料庫還原，並能繼續打完回合 | 已驗 |
+| 從畫面打完擴充版一局 | EXP-1 | `tests/server/table.ui.ts` | EXP-1 擴充版兩人只靠畫面打完：每回合選神器，第 10 回合或 80 分結束，結束畫面對得上資料庫 | 已驗 |
 
 - 重連只測重新整理頁面，未測網路中斷。
 - UI-7 與 EXP-1 打法固定（每回合賣一張、收一張），不涵蓋各牌效果的選擇。

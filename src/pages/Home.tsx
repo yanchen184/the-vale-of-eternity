@@ -374,7 +374,7 @@ export function Home() {
       <footer className="relative py-6 text-center">
         <div className="flex items-center justify-center gap-2 text-slate-600 text-sm">
           <Shield className="w-4 h-4" />
-          <span>使用 React + Firebase 構建</span>
+          <span>使用 React + Cloudflare Workers 構建</span>
         </div>
       </footer>
 

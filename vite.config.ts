@@ -21,7 +21,6 @@ export default defineConfig(({ command }) => {
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom'],
-          firebase: ['firebase/app', 'firebase/auth', 'firebase/database'],
           animations: ['gsap'],
         },
         // Optimize asset file naming

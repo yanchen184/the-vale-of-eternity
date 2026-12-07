@@ -1,5 +1,5 @@
 name = "the-vale-of-eternity"
-main = "worker/index.js"
+main = "worker/index.ts"
 compatibility_date = "2026-11-01"
 account_id = "b6ff8eae4c9ac9505440257f3d0a0bfe"
 workers_dev = false
@@ -8,3 +8,22 @@ routes = [{ pattern = "vale.yanchen.app", custom_domain = true }]
 [assets]
 directory = "./.site"
 binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[define]
+"import.meta.env" = '{"BASE_URL":"/","DEV":false,"PROD":true,"MODE":"production"}'
+
+[vars]
+LOBBY_ORIGIN = "https://game.yanchen.app"
+ALLOWED_ORIGINS = "https://vale.yanchen.app"
+
+[[durable_objects.bindings]]
+name = "GAME_ROOM"
+class_name = "GameRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameRoom"]
+
+[observability]
+enabled = true

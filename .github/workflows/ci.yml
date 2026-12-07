@@ -12,7 +12,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FIREBASE_TOOLS: firebase-tools@15.34.0
   OPENSPEC: '@fission-ai/openspec@2.3.0'
 
 jobs:
@@ -32,7 +31,7 @@ jobs:
       - name: OpenSpec
         run: npx -y "$OPENSPEC" validate --specs --strict --no-interactive
 
-  emulator:
+  server:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -40,26 +39,15 @@ jobs:
         with:
           node-version: '22.20.0'
           cache: 'npm'
-          cache-dependency-path: |
-            package-lock.json
-            functions/package-lock.json
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
       - run: npm ci
-      - run: npm ci --prefix functions
-      - run: npm --prefix functions run build
+      - name: Server tests
+        run: npm run test:server
       - run: npx playwright install --with-deps chromium
-      - name: Emulator tests (server actions)
-        run: npx -y "$FIREBASE_TOOLS" emulators:exec --config firebase.server.json --only database,auth,functions --project demo-voe "npx vitest run --config tests/emulator/vitest.server.config.ts"
-      - name: Emulator tests (rules enforced)
-        run: npx -y "$FIREBASE_TOOLS" emulators:exec --only database,auth --project demo-voe "npx vitest run --config tests/emulator/vitest.config.ts"
-      - name: Emulator UI tests
-        run: npx -y "$FIREBASE_TOOLS" emulators:exec --only database,auth --project demo-voe "npx playwright test --config tests/emulator/playwright.config.ts --reporter=line"
+      - name: UI tests (wrangler dev)
+        run: npx playwright test --config tests/server/playwright.config.ts --reporter=line
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: emulator-ui-results
-          path: node_modules/.cache/emulator-ui
+          name: ui-results
+          path: node_modules/.cache/vale-ui/results
           retention-days: 7

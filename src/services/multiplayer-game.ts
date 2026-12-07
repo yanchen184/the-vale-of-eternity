@@ -5,8 +5,8 @@
  */
 console.log('[services/multiplayer-game.ts] v4.27.0 loaded')
 
-import { ref, set, get, update, onValue, off, runTransaction, type TransactionResult } from 'firebase/database'
-import { database } from '@/lib/firebase'
+import { ref, set, get, update, onValue, off, runTransaction, type TransactionResult } from '@/lib/db'
+import { database } from '@/lib/database'
 import { getAllBaseCards, getBaseCardById } from '@/data/cards'
 import { DLC_CARDS_BY_ID } from '@/data/dlc-cards'
 import type { CardInstance, CardTemplate } from '@/types/cards'
@@ -1132,20 +1132,18 @@ export class MultiplayerGameService {
       endedAt: null,
     }
 
-    // 房間、房主與房號索引同一筆寫入；房號已被使用時規則會拒絕，換一組重試
-    for (let attempt = 1; ; attempt++) {
+    // 房間、房主與房號索引同一筆寫入；房號已被使用時換一組重試。伺服器逐一執行動作，讀到寫之間不會被插隊
+    for (let attempt = 1; attempt <= ROOM_CODE_ATTEMPTS; attempt++) {
       const roomCode = generateRoomCode()
-      try {
-        await update(ref(database), {
-          [`games/${gameId}`]: { ...gameRoom, roomCode, players: { [hostId]: initialPlayerState } },
-          [`roomCodes/${roomCode}`]: gameId,
-        })
-        console.log(`[MultiplayerGame] Created room ${roomCode} (${gameId})`)
-        return { gameId, roomCode }
-      } catch (error) {
-        if (attempt >= ROOM_CODE_ATTEMPTS) throw error
-      }
+      if ((await get(ref(database, `roomCodes/${roomCode}`))).exists()) continue
+      await update(ref(database), {
+        [`games/${gameId}`]: { ...gameRoom, roomCode, players: { [hostId]: initialPlayerState } },
+        [`roomCodes/${roomCode}`]: gameId,
+      })
+      console.log(`[MultiplayerGame] Created room ${roomCode} (${gameId})`)
+      return { gameId, roomCode }
     }
+    throw new Error('無法產生房號，請再試一次')
   }
 
   /**

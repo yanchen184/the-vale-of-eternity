@@ -38,3 +38,9 @@ jobs:
             test "$code" = 200
           done
           curl -s https://vale.yanchen.app/the-vale-of-eternity/ | grep -q '<div id="root">'
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://vale.yanchen.app/api/ws)
+          echo "/api/ws without upgrade -> $code"
+          test "$code" = 426
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Origin: https://example.com' https://vale.yanchen.app/api/ws)
+          echo "/api/ws from other origin -> $code"
+          test "$code" = 403

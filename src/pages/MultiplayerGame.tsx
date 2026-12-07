@@ -7,8 +7,8 @@ console.log('[pages/MultiplayerGame.tsx] v6.29.0 loaded')
 
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useParams, useLocation, useNavigate } from 'react-router-dom'
-import { ref, onValue, off, get, update } from 'firebase/database'
-import { database } from '@/lib/firebase'
+import { ref, onValue, off, get } from '@/lib/db'
+import { database } from '@/lib/database'
 import { ensureSignedIn } from '@/services/identity'
 import {
   type GameRoom,
@@ -16,11 +16,9 @@ import {
   type CardInstanceData,
   getElementSellValue,
 } from '@/services/multiplayer-game'
-import { multiplayerGameService, SERVER_ACTIONS } from '@/services/game-service'
+import { multiplayerGameService } from '@/services/game-service'
 import { getCardById } from '@/data/cards/base-cards'
-import { EffectProcessor } from '@/services/effect-processor'
 import { ARTIFACTS_BY_ID } from '@/data/artifacts'
-import { DevTestPanel, useDevTestPanel } from '@/components/dev/DevTestPanel'
 import { hasLightningEffect, getLightningEffectDescription } from '@/data/lightning-effect-cards'
 import {
   Card,
@@ -296,7 +294,6 @@ export function MultiplayerGame() {
   const [artifactResultMessage, setArtifactResultMessage] = useState<string | null>(null)
 
   // Dev Test Panel state (v6.18.0) - only in DEV mode
-  const { isOpen: isDevTestPanelOpen, setIsOpen: setDevTestPanelOpen } = useDevTestPanel()
 
   // Extract state from location or redirect
   const originalPlayerId = state?.playerId
@@ -2197,139 +2194,6 @@ export function MultiplayerGame() {
     setArtifactEffectOptions([])
   }, [])
 
-  // Handle summon card from DevTestPanel (v6.18.0) - only in DEV mode
-  const handleSummonCard = useCallback(async (cardId: string) => {
-    if (!import.meta.env.DEV) return
-    if (!gameId || !playerId) return
-
-    const cardTemplate = getCardById(cardId)
-    if (!cardTemplate) {
-      console.error('[MultiplayerGame] Card not found:', cardId)
-      return
-    }
-
-    try {
-      // Create a unique instance ID
-      const uniqueInstanceId = `${cardId}_test_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-
-      // Create card data for Firebase (using type assertion for location)
-      const cardData = {
-        instanceId: uniqueInstanceId,
-        cardId: cardTemplate.id,
-        name: cardTemplate.name,
-        nameTw: cardTemplate.nameTw,
-        element: cardTemplate.element,
-        cost: cardTemplate.cost,
-        baseScore: cardTemplate.baseScore,
-        ownerId: playerId,
-        location: 'HAND' as const,
-        isRevealed: true,
-        scoreModifier: 0,
-        hasUsedAbility: false,
-      } as CardInstanceData
-
-      console.log('[MultiplayerGame] Summoning card to hand via Firebase:', cardData)
-
-      // Get current player's hand
-      const playerRef = ref(database, `games/${gameId}/players/${playerId}`)
-      const playerSnapshot = await get(playerRef)
-
-      if (!playerSnapshot.exists()) {
-        console.error('[MultiplayerGame] Player not found')
-        return
-      }
-
-      const playerData = playerSnapshot.val()
-      const currentHand = playerData.hand || []
-
-      // Update Firebase: add card to cards collection and player's hand
-      const updates: Record<string, any> = {}
-      updates[`games/${gameId}/cards/${uniqueInstanceId}`] = cardData
-      updates[`games/${gameId}/players/${playerId}/hand`] = [...currentHand, uniqueInstanceId]
-
-      await update(ref(database), updates)
-
-      console.log('[MultiplayerGame] Card added to hand:', cardId)
-    } catch (err) {
-      console.error('[MultiplayerGame] Failed to summon card:', err)
-    }
-  }, [gameId, playerId])
-
-  // NEW v6.29.0: Directly tame card to field (triggers ON_TAME effects) - only in DEV mode
-  const handleDevTameCard = useCallback(async (cardId: string) => {
-    if (!import.meta.env.DEV) return
-    if (!gameId || !playerId) return
-
-    const cardTemplate = getCardById(cardId)
-    if (!cardTemplate) {
-      console.error('[MultiplayerGame] Card not found:', cardId)
-      return
-    }
-
-    try {
-      // 1. Create card instance DIRECTLY on field (skip hand to avoid triggering game state changes)
-      const uniqueInstanceId = `${cardId}_test_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-
-      const cardData = {
-        instanceId: uniqueInstanceId,
-        cardId: cardTemplate.id,
-        name: cardTemplate.name,
-        nameTw: cardTemplate.nameTw,
-        element: cardTemplate.element,
-        cost: cardTemplate.cost,
-        baseScore: cardTemplate.baseScore,
-        ownerId: playerId,
-        location: 'FIELD' as const,  // Directly to field (skip hand)
-        isRevealed: true,
-        scoreModifier: 0,
-        hasUsedAbility: false,
-      } as CardInstanceData
-
-      console.log('[MultiplayerGame] Dev-taming card directly to field (will trigger ON_TAME):', cardData)
-
-      // 2. Add card to field in single atomic update
-      const playerFieldRef = ref(database, `games/${gameId}/players/${playerId}/field`)
-      const fieldSnapshot = await get(playerFieldRef)
-      const currentField = fieldSnapshot.exists() ? fieldSnapshot.val() : []
-
-      const updates: Record<string, any> = {}
-      updates[`games/${gameId}/cards/${uniqueInstanceId}`] = cardData
-      updates[`games/${gameId}/players/${playerId}/field`] = [...currentField, uniqueInstanceId]
-
-      await update(ref(database), updates)
-
-      console.log('[MultiplayerGame] Card added to field, now processing ON_TAME effects...')
-
-      // 3. Directly process ON_TAME effects (bypass game state checks for DEV testing)
-      const gameCardsRef = ref(database, `games/${gameId}/cards`)
-      const playersRef = ref(database, `games/${gameId}/players`)
-      const [cardsSnapshot, playersSnapshot] = await Promise.all([
-        get(gameCardsRef),
-        get(playersRef)
-      ])
-      const gameCards = cardsSnapshot.exists() ? cardsSnapshot.val() : {}
-      const allPlayers = playersSnapshot.exists() ? playersSnapshot.val() : {}
-
-      const effectProcessor = new EffectProcessor()
-      const effectContext = {
-        gameId,
-        playerId,
-        cardInstanceId: uniqueInstanceId,
-        gameCards,
-        currentPlayerState: allPlayers[playerId],
-        allPlayers,
-      }
-
-      console.log('[MultiplayerGame] Calling EffectProcessor.processOnTameEffects()...')
-      const effectResults = await effectProcessor.processOnTameEffects(effectContext)
-      console.log('[MultiplayerGame] ON_TAME effect results:', effectResults)
-
-      console.log('[MultiplayerGame] ✅ Card tamed successfully with ON_TAME effects triggered!')
-    } catch (err) {
-      console.error('[MultiplayerGame] Failed to dev-tame card:', err)
-    }
-  }, [gameId, playerId])
-
   // Clear error after timeout
   useEffect(() => {
     if (error) {
@@ -3218,30 +3082,6 @@ export function MultiplayerGame() {
         />
       )}
 
-      {/* Dev Test Panel (v6.29.0) - Only in DEV mode */}
-      {import.meta.env.DEV && !SERVER_ACTIONS && isDevTestPanelOpen && (
-        <DevTestPanel
-          onClose={() => setDevTestPanelOpen(false)}
-          onSummonCard={handleSummonCard}
-          onTameCard={handleDevTameCard}
-          onResetGame={() => {
-            // Navigate back to multiplayer lobby
-            navigate('/multiplayer')
-          }}
-          onClearField={async () => {
-            // Clear current player's field via Firebase
-            if (!gameId || !playerId) return
-            try {
-              const updates: Record<string, any> = {}
-              updates[`games/${gameId}/players/${playerId}/field`] = []
-              await update(ref(database), updates)
-              console.log('[MultiplayerGame] Field cleared')
-            } catch (err) {
-              console.error('[MultiplayerGame] Failed to clear field:', err)
-            }
-          }}
-        />
-      )}
     </>
   )
 }

@@ -5,8 +5,8 @@
  */
 console.log('[services/game-log-service.ts] v1.0.0 loaded')
 
-import { ref, push, query, orderByChild, limitToLast, onValue, off } from 'firebase/database'
-import { database } from '@/lib/firebase'
+import { ref, push, query, orderByChild, limitToLast, onValue, off } from '@/lib/db'
+import { database } from '@/lib/database'
 import type {
   GameActionLog,
   GameActionLogData,

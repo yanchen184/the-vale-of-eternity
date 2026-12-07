@@ -29,23 +29,19 @@
 - **WHEN** 開啟 `https://vale.yanchen.app/`
 - **THEN** 302 導向 `/the-vale-of-eternity/`
 
-### Requirement: 資料庫規則手動部署
+### Requirement: 對局伺服器
 
-正式 Firebase 專案 `the-vale-of-eternity` 的資料庫規則 SHALL 以 `database.rules.json`（規則模式）手動部署；workflow 不部署規則，因為 repo 沒有 Firebase 憑證。
+同一個 Worker SHALL 在 `/api/ws` 提供對局伺服器：只接受 WebSocket 升級，`Origin` 必須在 `ALLOWED_ORIGINS`（正式為 `https://vale.yanchen.app`）內，通過後轉給以 `idFromName('global')` 取得的 Durable Object `GameRoom`。對局狀態存在該 Durable Object 的 SQLite，不使用其他資料庫服務。`/api/` 下的其他路徑回 404。
 
-#### Scenario: 改規則
+#### Scenario: 非 WebSocket 請求
 
-- **WHEN** `database.rules.json` 有變更並合併
-- **THEN** 由有專案權限的帳號執行 `npx -y firebase-tools@15.34.0 deploy --only database --project the-vale-of-eternity`
+- **WHEN** 以一般 GET 開啟 `https://vale.yanchen.app/api/ws`
+- **THEN** 回 426
 
-### Requirement: 缺口：雲端函式未部署
+#### Scenario: 其他來源
 
-正式環境 SHALL 沒有 `gameAction` 與 `lobbyLogin`：專案是 Spark 方案，Cloud Functions 需要 Blaze。
-
-#### Scenario: 伺服器模式
-
-- **WHEN** 想啟用伺服器權威模式或票證換身分
-- **THEN** 需先把專案升級為 Blaze，再部署 functions 與 `database.rules.server.json`
+- **WHEN** `Origin` 不是 `https://vale.yanchen.app` 的 WebSocket 升級請求
+- **THEN** 回 403
 
 ## Evidence and limits
 
@@ -53,9 +49,9 @@
 |---|---|---|---|---|
 | 自動部署 | — | `.github/workflows/deploy.yml` | Health check 步驟 | 每次部署執行 |
 | 網站路徑 | — | — | — | 無自動測試，依據見下 |
-| 資料庫規則手動部署 | — | — | — | 無自動測試，依據見下 |
-| 缺口：雲端函式未部署 | — | — | — | 無自動測試，依據見下 |
+| 對局伺服器 | 426、403 | `.github/workflows/deploy.yml` | Health check 步驟 | 每次部署執行 |
 
-- Worker 設定在 `wrangler.toml`（custom domain `vale.yanchen.app`、靜態檔目錄 `.site`），路由邏輯在 `worker/index.js`，整理靜態檔在 `scripts/stage-site.mjs`。
+- Worker 設定在 `wrangler.toml`（custom domain `vale.yanchen.app`、靜態檔目錄 `.site`），路由邏輯在 `worker/index.ts`，Durable Object 在 `worker/game-room.ts`，整理靜態檔在 `scripts/stage-site.mjs`。
 - 部署需要 repo secret `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`。
-- Spark 方案由 Cloud Billing API `billingEnabled: false` 確認（2026-12-07）。
+- 畫面測試以 `wrangler dev` 跑同一個 Worker 與 Durable Object（`tests/server/wrangler.ui.toml`），涵蓋 WebSocket 連線與靜態檔路由，但不涵蓋正式網域與 `ALLOWED_ORIGINS` 的正式值。
+- `npm run dev`（vite）沒有 `/api/ws`，多人與單人對局都需要對局伺服器。

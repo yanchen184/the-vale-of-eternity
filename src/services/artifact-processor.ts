@@ -5,8 +5,8 @@
  */
 console.log('[services/artifact-processor.ts] v1.0.0 loaded')
 
-import { ref, get, update } from 'firebase/database'
-import { database } from '@/lib/firebase'
+import { ref, get, update } from '@/lib/db'
+import { database } from '@/lib/database'
 import type { StonePool } from '@/types/game'
 import type { PlayerState } from './multiplayer-game'
 import { CardLocation } from '@/types/cards'

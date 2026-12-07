@@ -58,7 +58,6 @@ export default function SinglePlayerGameUnified() {
         <div className="text-center">
           <div className="text-2xl text-slate-200 mb-4">🎮 創建單人遊戲中...</div>
           <div className="text-sm text-slate-400 mb-2">Setting up your adventure</div>
-          <div className="text-xs text-slate-500">Using unified Firebase engine</div>
           <div className="mt-6">
             <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-blue-500 border-r-transparent"></div>
           </div>
