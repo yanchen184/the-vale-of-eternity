@@ -8,7 +8,8 @@ console.log('[pages/MultiplayerLobby.tsx] v4.2.0 loaded')
 import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { multiplayerGameService } from '@/services/game-service'
-import { currentLobbyName, ensureSignedIn } from '@/services/identity'
+import { ensureSignedIn } from '@/services/identity'
+import { lobbySession } from '@/services/lobby'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { Input } from '@/components/ui/Input'
@@ -23,16 +24,16 @@ export const MultiplayerLobby: React.FC = () => {
   const [showJoinModal, setShowJoinModal] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
-  /** 以大廳帳號登入時，名稱固定為大廳暱稱。 */
-  const [lobbyLocked, setLobbyLocked] = useState(false)
 
+  /** 名稱固定為遊戲王大廳暱稱；讀到暱稱前不能建房或加入。 */
   useEffect(() => {
     let cancelled = false
-    void currentLobbyName().then(name => {
-      if (cancelled || !name) return
-      setPlayerName(name)
-      setLobbyLocked(true)
-    })
+    void lobbySession()
+      .then(user => {
+        if (cancelled || !user) return
+        setPlayerName(user.name)
+      })
+      .catch(error => console.warn('讀取大廳帳號失敗', error))
     return () => {
       cancelled = true
     }
@@ -243,7 +244,7 @@ export const MultiplayerLobby: React.FC = () => {
             <Input
               value={playerName}
               onChange={e => setPlayerName(e.target.value)}
-              readOnly={lobbyLocked}
+              readOnly
               placeholder="請輸入您的名字"
               disabled={isLoading}
             />
@@ -343,7 +344,7 @@ export const MultiplayerLobby: React.FC = () => {
             <Input
               value={playerName}
               onChange={e => setPlayerName(e.target.value)}
-              readOnly={lobbyLocked}
+              readOnly
               placeholder="請輸入您的名字"
               disabled={isLoading}
             />

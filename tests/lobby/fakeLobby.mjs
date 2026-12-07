@@ -1,8 +1,9 @@
 /**
  * 測試用大廳：照 game-lobby 的 API 合約（/api/session、/api/auth/*、/api/ticket、/.well-known/jwks.json）
- * 簽發 ES256 票證，登入頁與 SDK 直接用 game-lobby 的 public/ 檔案。只給本機實測用，不是正式大廳。
+ * 簽發 ES256 票證，靜態檔從 --public 目錄提供。只給本機與 CI 測試用，不是正式大廳。
+ * tests/lobby/public/ 只有 SDK（複製自 game-lobby public/sdk/yc-game-auth.js）；要登入頁時改指 game-lobby 的 public/。
  *
- *   node tests/lobby/fakeLobby.mjs --public <game-lobby>/public --db <sqlite 檔> [--port 8799] [--reset]
+ *   node tests/lobby/fakeLobby.mjs --public tests/lobby/public --db <sqlite 檔> [--port 8799] [--reset]
  */
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, scryptSync, sign, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';

@@ -5,7 +5,7 @@
  */
 console.log('[pages/Home.tsx] v2.2.0 loaded')
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Swords,
@@ -20,7 +20,6 @@ import {
 } from 'lucide-react'
 import { Button, Input, Modal } from '@/components/ui'
 import { useLobbyStore, useToastStore } from '@/stores'
-import { getStoredPlayerName, setStoredPlayerName } from '@/services/auth'
 import { ensureSignedIn } from '@/services/identity'
 import { multiplayerGameService } from '@/services/game-service'
 import { APP_VERSION } from '@/data/constants'
@@ -134,27 +133,18 @@ function MenuButton({
 
 export function Home() {
   const navigate = useNavigate()
-  const { playerName, setPlayerName, setLoading, isLoading } = useLobbyStore()
+  const { setPlayerName, setLoading, isLoading } = useLobbyStore()
   const toast = useToastStore()
 
   const [showJoinModal, setShowJoinModal] = useState(false)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [roomCode, setRoomCode] = useState('')
-  const [tempName, setTempName] = useState('')
   const [maxPlayers, setMaxPlayers] = useState<2 | 3 | 4>(4)
   const [useExpansion, setUseExpansion] = useState(false)
-  /** 以大廳帳號進入時的大廳暱稱；有值時玩家名稱固定為它。 */
+  /** 遊戲王大廳暱稱；未登入大廳時為 null，所有遊戲入口停用。 */
   const [lobbyName, setLobbyName] = useState<string | null>(null)
-  const name = lobbyName ?? tempName
-
-  // Load stored player name on mount
-  useEffect(() => {
-    const stored = getStoredPlayerName()
-    if (stored) {
-      setPlayerName(stored)
-      setTempName(stored)
-    }
-  }, [setPlayerName])
+  const name = lobbyName ?? ''
+  const locked = !lobbyName
 
   const handleLobbyName = useCallback(
     (value: string | null) => {
@@ -164,13 +154,11 @@ export function Home() {
     [setPlayerName]
   )
 
-  const nameInputProps = lobbyName
-    ? { readOnly: true, helperText: '已用遊戲王大廳帳號登入，名稱使用大廳暱稱' }
-    : { onChange: (e: React.ChangeEvent<HTMLInputElement>) => setTempName(e.target.value) }
+  const nameInputProps = { readOnly: true, helperText: '名稱使用遊戲王大廳暱稱' }
 
   const handleCreateGame = async () => {
     if (!name.trim()) {
-      toast.error('請輸入玩家名稱')
+      toast.error('請先登入遊戲王大廳')
       return
     }
 
@@ -178,7 +166,6 @@ export function Home() {
     try {
       const playerId = await ensureSignedIn()
       setPlayerName(name)
-      if (!lobbyName) setStoredPlayerName(name)
 
       const { gameId, roomCode: newRoomCode } = await multiplayerGameService.createRoom(
         playerId,
@@ -202,7 +189,7 @@ export function Home() {
 
   const handleJoinGame = async () => {
     if (!name.trim()) {
-      toast.error('請輸入玩家名稱')
+      toast.error('請先登入遊戲王大廳')
       return
     }
     if (!roomCode.trim()) {
@@ -214,7 +201,6 @@ export function Home() {
     try {
       const playerId = await ensureSignedIn()
       setPlayerName(name)
-      if (!lobbyName) setStoredPlayerName(name)
 
       const gameId = await multiplayerGameService.joinRoom(roomCode, playerId, name)
 
@@ -296,7 +282,7 @@ export function Home() {
             onClick={() => navigate('/play')}
             variant="primary"
             testId="single-player-btn"
-            disabled={false}
+            disabled={locked}
           />
 
           {/* Multiplayer Online Mode (New) */}
@@ -307,6 +293,7 @@ export function Home() {
             onClick={() => navigate('/multiplayer')}
             variant="accent"
             testId="multiplayer-online-btn"
+            disabled={locked}
           />
 
           {/* Local Battle (Legacy) - Disabled */}
@@ -333,11 +320,11 @@ export function Home() {
             title="創建遊戲"
             subtitle="建立新的多人房間"
             onClick={() => {
-              setTempName(playerName)
               setShowCreateModal(true)
             }}
             variant="secondary"
             testId="create-game-btn"
+            disabled={locked}
           />
 
           {/* Join Game */}
@@ -346,12 +333,12 @@ export function Home() {
             title="加入遊戲"
             subtitle="輸入房間代碼以加入"
             onClick={() => {
-              setTempName(playerName)
               setRoomCode('')
               setShowJoinModal(true)
             }}
             variant="secondary"
             testId="join-game-btn"
+            disabled={locked}
           />
 
           {/* Divider */}

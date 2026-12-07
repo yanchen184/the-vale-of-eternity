@@ -1,4 +1,5 @@
 /** 真實畫面測試共用的操作：資料庫為本機 emulator，非本機的連線一律擋下。 */
+import { randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 import { getCardById as getBaseCardById } from '@/data/cards/base-cards'
@@ -29,7 +30,13 @@ export const PLAYER_NAMES = ['甲', '乙', '丙', '丁']
 
 const isLocal = (url: string | URL): boolean => ['127.0.0.1', 'localhost'].includes(new URL(url).hostname)
 
-export async function openPlayer(browser: Browser, viewport?: Viewport): Promise<Page> {
+interface PlayerOptions {
+  viewport?: Viewport
+  /** 給定時先在測試大廳註冊這個暱稱並登入；遊戲頁只有大廳登入後才能進入。 */
+  lobbyName?: string
+}
+
+export async function openPlayer(browser: Browser, { viewport, lobbyName }: PlayerOptions = {}): Promise<Page> {
   // 結算待處理牌的呼吸動畫無限縮放，Playwright 會一直判定元素不穩定而點不下去；減少動態時動畫只跑一次。
   const context = await browser.newContext({
     reducedMotion: 'reduce',
@@ -37,7 +44,19 @@ export async function openPlayer(browser: Browser, viewport?: Viewport): Promise
   })
   await context.route(url => /^https?:$/.test(url.protocol) && !isLocal(url), route => route.abort())
   await context.routeWebSocket(url => !isLocal(url), socket => socket.close())
+  if (lobbyName) await registerOnTestLobby(context.request, lobbyName)
   return context.newPage()
+}
+
+/** 測試大廳（tests/lobby/fakeLobby.mjs）的位置，與 tests/emulator/playwright.config.ts 的 webServer 一致。 */
+export const TEST_LOBBY_ORIGIN = 'http://localhost:8799'
+
+/** 以 API 註冊測試大廳帳號；回應的 session cookie 存進這個瀏覽器 context。 */
+async function registerOnTestLobby(request: APIRequestContext, name: string): Promise<void> {
+  const response = await request.post(`${TEST_LOBBY_ORIGIN}/api/auth/register`, {
+    data: { name, email: `${randomUUID()}@example.test`, password: 'vale-ui-test' },
+  })
+  expect(response.ok(), await response.text()).toBe(true)
 }
 
 export const shot = (page: Page, name: string): Promise<Buffer> =>
@@ -60,11 +79,11 @@ interface StartOptions {
 
 /** 甲建房，其他人依序加入，甲開始遊戲；回傳順序同加入順序。 */
 export async function startGame(browser: Browser, { players = 2, expansion = false, viewport }: StartOptions = {}): Promise<Page[]> {
-  const pages = await Promise.all(PLAYER_NAMES.slice(0, players).map(() => openPlayer(browser, viewport)))
+  const pages = await Promise.all(PLAYER_NAMES.slice(0, players).map(lobbyName => openPlayer(browser, { viewport, lobbyName })))
   const [host, ...guests] = pages
   await host.goto('multiplayer')
   await host.getByRole('button', { name: '建立遊戲房間' }).click()
-  await host.getByPlaceholder('請輸入您的名字').fill(PLAYER_NAMES[0])
+  await expect(host.getByPlaceholder('請輸入您的名字')).toHaveValue(PLAYER_NAMES[0])
   await host.getByRole('button', { name: `${players} 人`, exact: true }).click()
   await host.getByRole('button', { name: expansion ? /^擴充版/ : '基礎版' }).click()
   await shot(host, '1-create')
@@ -75,7 +94,7 @@ export async function startGame(browser: Browser, { players = 2, expansion = fal
   for (const [i, guest] of guests.entries()) {
     await guest.goto('multiplayer')
     await guest.getByRole('button', { name: '加入遊戲房間' }).click()
-    await guest.getByPlaceholder('請輸入您的名字').fill(PLAYER_NAMES[i + 1])
+    await expect(guest.getByPlaceholder('請輸入您的名字')).toHaveValue(PLAYER_NAMES[i + 1])
     await guest.getByPlaceholder('請輸入 6 位數房間代碼').fill(roomCode)
     await guest.getByRole('button', { name: /^加入/ }).last().click()
     await expect(host.getByTestId(`waiting-player-${i + 1}`)).toContainText(PLAYER_NAMES[i + 1])
