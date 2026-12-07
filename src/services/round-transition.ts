@@ -15,6 +15,13 @@ export const shuffleItems: Shuffle = items => {
   return shuffled
 }
 
+let reshuffle: Shuffle = shuffleItems
+
+/** 抽牌時把棄牌洗回牌庫所用的洗牌；undefined 恢復隨機洗牌。只有測試以固定種子重現牌序時會替換。 */
+export function setReshuffle(shuffle: Shuffle | undefined): void {
+  reshuffle = shuffle ?? shuffleItems
+}
+
 export interface DrawResult {
   drawn: string[]
   deckIds: string[]
@@ -27,7 +34,7 @@ export function drawCards(
   deckIds: readonly string[] | undefined,
   discardIds: readonly string[] | undefined,
   count: number,
-  shuffle: Shuffle = shuffleItems
+  shuffle: Shuffle = reshuffle
 ): DrawResult {
   let deck = [...(deckIds ?? [])]
   let discard = [...(discardIds ?? [])]

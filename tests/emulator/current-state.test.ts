@@ -10,6 +10,7 @@ import { BASE_CARDS } from '@/data/cards/base-cards'
 import { multiplayerGameService as service } from '@/services/multiplayer-game'
 import { StoneType } from '@/types/cards'
 import { arrange, finishHunting, instanceOf, readGame, readPlayer, startRoom } from './helpers'
+import { setTestSeed } from './seeded'
 
 describe('房間與開局', () => {
   it.each([2, 3, 4])('ROOM-1 %i 人開局：市場為人數×2、起始分數依座位 1 起跳', async count => {
@@ -43,11 +44,18 @@ describe('房間與開局', () => {
     expect(game.playerIds).toEqual(['p0'])
   })
 
-  it('ROOM-5 缺口：第一回合市場一定有伊夫利特 F007', async () => {
-    for (let run = 0; run < 5; run++) {
-      const game = await readGame(await startRoom(2))
-      expect(game.marketIds.some(id => id.startsWith('F007-'))).toBe(true)
+  it('ROOM-5 第一回合市場是洗好的牌庫最上面幾張，不固定放入伊夫利特 F007', async () => {
+    const markets: string[][] = []
+    try {
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const game = await readGame(await startRoom(2, false, seed))
+        markets.push(game.marketIds)
+      }
+    } finally {
+      setTestSeed(undefined)
     }
+    expect(markets.filter(market => market.some(id => id.startsWith('F007-'))).length).toBeLessThan(markets.length)
+    expect(new Set(markets.map(market => [...market].sort().join())).size).toBe(markets.length)
   })
 
   it('ROOM-6 缺口：擴充模式仍是 70 張基本牌', async () => {

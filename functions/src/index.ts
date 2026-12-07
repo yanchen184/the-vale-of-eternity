@@ -7,6 +7,7 @@ import { GAME_ACTIONS, isGameAction, type GameActionSpec } from '@/services/game
 import { multiplayerGameService } from '@/services/multiplayer-game'
 import { createLobbyVerifier, lobbyLogin as exchangeLobbyTicket, LobbyLoginError, playerNameFor } from './lobby'
 import { database, ensureServerSignedIn } from './server-firebase'
+import { emulatorTestSeed, withTestSeed } from './test-seed'
 
 type ServiceMethod = (...args: unknown[]) => Promise<unknown>
 
@@ -58,7 +59,8 @@ export const gameAction = onCall({ region: 'asia-southeast1' }, async request =>
 
   const handler = (multiplayerGameService as unknown as Record<string, ServiceMethod>)[method]
   try {
-    const result = await handler.apply(multiplayerGameService, params)
+    const seed = emulatorTestSeed(request.data, process.env)
+    const result = await withTestSeed(seed, method === 'startGame', () => handler.apply(multiplayerGameService, params))
     return result ?? null
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

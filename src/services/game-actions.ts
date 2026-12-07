@@ -62,6 +62,8 @@ export function isGameAction(name: unknown): name is GameActionName {
 export interface GameActionRequest {
   method: GameActionName
   args: unknown[]
+  /** 只有 functions emulator 讀取，正式環境忽略。 */
+  testSeed?: number
 }
 
 /** 送出一個遊戲動作，回傳服務方法的回傳值。 */

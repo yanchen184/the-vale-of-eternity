@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { vi } from 'vitest'
 import { get, onValue, ref, update } from 'firebase/database'
 import { actAs, adminDatabase, database } from './firebase'
-import { seededRandom } from './seeded'
+import { seededRandom, setTestSeed } from './seeded'
 import { multiplayerGameService as service, playerChoiceContext, type ChoiceGameState, type GameRoom } from '@/services/multiplayer-game'
 import { CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, COPY_CARD_IDS, choicePrompt, copiedChoicePrompt, type ChoiceContext, type EffectChoice } from '@/lib/choice-effects'
 import { getBaseCardById } from '@/data/cards'
@@ -59,6 +59,7 @@ export async function startRoom(playerCount: number, expansion = false, seed?: n
     await service.startGame(gameId, 'p0')
     return gameId
   }
+  setTestSeed(seed)
   const random = vi.spyOn(Math, 'random').mockImplementation(seededRandom(seed))
   try {
     await service.startGame(gameId, 'p0')

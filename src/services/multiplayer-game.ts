@@ -1260,23 +1260,8 @@ export class MultiplayerGameService {
     // 2 players: 4 cards, 3 players: 6 cards, 4 players: 8 cards
     const marketSize = game.playerIds.length * 2
 
-    // Force Ifrit (F007) to appear in market for testing
-    const ifritCard = shuffledDeck.find(card => card.cardId === 'F007')
-    const nonIfritCards = shuffledDeck.filter(card => card.cardId !== 'F007')
-
-    let marketCards: CardInstanceData[]
-    let remainingDeck: CardInstanceData[]
-
-    if (ifritCard) {
-      // Include Ifrit and fill rest of market from shuffled deck
-      const otherMarketCards = nonIfritCards.slice(0, marketSize - 1)
-      marketCards = [ifritCard, ...otherMarketCards]
-      remainingDeck = nonIfritCards.slice(marketSize - 1)
-    } else {
-      // Fallback if somehow Ifrit is not in deck
-      marketCards = shuffledDeck.slice(0, marketSize)
-      remainingDeck = shuffledDeck.slice(marketSize)
-    }
+    const marketCards = shuffledDeck.slice(0, marketSize)
+    const remainingDeck = shuffledDeck.slice(marketSize)
 
     // Update market cards location
     for (const card of marketCards) {

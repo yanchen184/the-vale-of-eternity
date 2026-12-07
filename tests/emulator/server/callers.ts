@@ -7,6 +7,7 @@ import { connectAuthEmulator, getAuth, signInWithCustomToken, type Auth } from '
 import { connectFunctionsEmulator, getFunctions, httpsCallable, type HttpsCallable } from 'firebase/functions'
 import type { GameActionRequest } from '@/services/game-actions'
 import { lobbyNameOf } from '../firebase'
+import { currentTestSeed } from '../seeded'
 
 function hostPort(value: string, name: string): [string, number] {
   const match = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(value)
@@ -61,6 +62,7 @@ export function callerFor(uid: string | null): (request: GameActionRequest) => P
   const { call, ready } = caller
   return async request => {
     await ready
-    return (await call(request)).data
+    const testSeed = currentTestSeed()
+    return (await call(testSeed === undefined ? request : { ...request, testSeed })).data
   }
 }
