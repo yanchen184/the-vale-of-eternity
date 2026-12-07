@@ -1,9 +1,9 @@
 /**
  * Main App component
- * Unified Firebase Architecture v4.0.0
+ * Routes
  * @version 4.0.0
  */
-console.log('[App.tsx] v4.0.0 loaded - Unified Firebase Architecture')
+console.log('[App.tsx] v4.0.0 loaded')
 
 import { RequireLobby } from '@/components/RequireLobby'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
@@ -18,7 +18,7 @@ import { useToastStore } from '@/stores'
 import { APP_VERSION } from '@/data/constants'
 
 // Log version on app start
-console.log(`[The Vale of Eternity] v${APP_VERSION} - Unified Firebase Mode`)
+console.log(`[The Vale of Eternity] v${APP_VERSION}`)
 
 function App() {
   const { toasts, removeToast } = useToastStore()
@@ -31,7 +31,7 @@ function App() {
           {/* Multiplayer Mode */}
           <Route path="/multiplayer" element={<RequireLobby><MultiplayerLobby /></RequireLobby>} />
           <Route path="/multiplayer/:gameId" element={<RequireLobby><MultiplayerGame /></RequireLobby>} />
-          {/* Single Player Mode - Unified Firebase */}
+          {/* Single Player Mode */}
           <Route path="/play" element={<RequireLobby><Lobby /></RequireLobby>} />
           <Route path="/game" element={<RequireLobby><SinglePlayerGameUnified /></RequireLobby>} />
           {/* New GameBoard with core UI components */}

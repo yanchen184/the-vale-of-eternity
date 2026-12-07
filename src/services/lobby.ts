@@ -1,5 +1,7 @@
-/** 遊戲王大廳的統一登入：載入大廳 SDK，讀取登入狀態、轉到登入頁、登出。 */
+/** 遊戲王大廳的統一登入：載入大廳 SDK，讀取登入狀態、轉到登入頁、登出、取得對局伺服器用的票證。 */
 const DEFAULT_LOBBY_ORIGIN = 'https://game.yanchen.app'
+/** 大廳 src/games.json 裡本遊戲的 id，也是票證的 aud。 */
+export const LOBBY_GAME_ID = 'vale'
 
 export interface LobbyUser {
   id: string
@@ -10,6 +12,7 @@ interface LobbySdk {
   session(): Promise<{ user: LobbyUser | null }>
   loginUrl(returnTo?: string): string
   logout(): Promise<unknown>
+  ticket(gameId: string): Promise<{ ticket: string; expiresIn: number }>
 }
 
 export function lobbyOrigin(): string {
@@ -49,4 +52,9 @@ export async function goToLobbyLogin(): Promise<void> {
 /** 登出大廳（所有 yanchen.app 遊戲）。 */
 export async function lobbyLogout(): Promise<void> {
   await (await loadSdk()).logout()
+}
+
+/** 向大廳取一張給本遊戲的票證（短效、只能用一次）。 */
+export async function lobbyTicket(): Promise<string> {
+  return (await (await loadSdk()).ticket(LOBBY_GAME_ID)).ticket
 }

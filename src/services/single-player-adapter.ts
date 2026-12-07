@@ -5,8 +5,8 @@
  */
 console.log('[services/single-player-adapter.ts] v1.0.0 loaded')
 
-import { ref, get } from 'firebase/database'
-import { database } from '@/lib/firebase'
+import { ref, get } from '@/lib/db'
+import { database } from '@/lib/database'
 import { multiplayerGameService } from './game-service'
 import { ensureSignedIn } from './identity'
 

@@ -5,11 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && tsc -p tsconfig.worker.json && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:server": "vitest run --config tests/server/vitest.config.ts",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
@@ -18,11 +19,10 @@
     "test:all": "npm run test:run && npm run test:e2e",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\"",
     "build:site": "npm run build && node scripts/stage-site.mjs",
-    "deploy": "npm run build:site && npx -y wrangler@4.169.1 deploy"
+    "deploy": "npm run build:site && wrangler deploy"
   },
   "dependencies": {
     "clsx": "^2.1.1",
-    "firebase": "^11.1.0",
     "gsap": "^3.12.5",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
@@ -31,6 +31,7 @@
     "zustand": "^5.0.2"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261127.1",
     "@eslint/js": "^9.39.1",
     "@playwright/test": "^1.49.1",
     "@testing-library/jest-dom": "^6.4.2",
@@ -53,6 +54,7 @@
     "typescript": "~5.6.2",
     "typescript-eslint": "^8.46.4",
     "vite": "^6.0.3",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "wrangler": "4.169.1"
   }
 }

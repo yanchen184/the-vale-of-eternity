@@ -17,7 +17,7 @@
 - **樣式**: Tailwind CSS 3.4
 - **狀態管理**: Zustand 5
 - **路由**: React Router 6
-- **即時資料庫**: Firebase Realtime Database（僅用於數據存儲）
+- **對局伺服器**: Cloudflare Worker + Durable Object（見 `docs/lobby-sso.md`）
 - **動畫**: GSAP
 - **測試**: MCP Chrome DevTools, Playwright（規劃中）
 
@@ -58,7 +58,7 @@ src/
 │   ├── game/           # 遊戲相關元件 (待開發)
 │   └── lobby/          # 大廳相關元件 (待開發)
 ├── lib/                # 工具函數
-│   ├── firebase.ts     # Firebase 初始化
+│   ├── db.ts           # 對局連線（/api/ws）
 │   └── utils.ts        # 通用工具
 ├── stores/             # Zustand 狀態管理
 │   ├── useGameStore.ts # 遊戲狀態
@@ -71,7 +71,7 @@ src/
 ├── data/               # 遊戲資料
 │   ├── constants.ts    # 遊戲常數
 │   └── cards/          # 卡片資料 (待建立)
-├── services/           # Firebase 服務層
+├── services/           # 服務層
 │   ├── auth.ts         # 認證服務
 │   ├── database.ts     # 資料庫服務
 │   └── game.ts         # 遊戲邏輯服務
@@ -212,7 +212,7 @@ git push origin main
 ### MVP v1.1.0 (2025-12-30) - 多人模式實現
 ✅ **新增功能**:
 - [x] **多人線上模式** - 支援 2-4 人即時對戰
-- [x] **Firebase Realtime Database** - 遊戲狀態同步
+- [x] **Cloudflare Durable Object** - 對局狀態同步
 - [x] **Snake Draft 選卡機制** - Hunting Phase (6 張市場)
 - [x] **Action Phase 完整實現** - Tame / Sell / Pass
 - [x] **ON_TAME 效果處理** - 即時效果系統
@@ -252,7 +252,7 @@ git push origin main
 2. **單人模式** - 目前設計為單人模式，多人對戰功能規劃中
 3. **無 AI 對手** - 單人模式暫無 AI 互動
 4. **無音效/動畫** - 基礎功能優先，音效與動畫待後續加入
-5. **Firebase Auth 未啟用** - 簡化版本採用名字輸入即可開始
+5. **登入只走大廳** - 遊戲入口需先在 game.yanchen.app 登入
 
 ### 技術債務
 - [ ] 測試檔案尚未更新（使用舊的 EffectType 名稱）
@@ -294,17 +294,6 @@ git push origin main
 4. 賽季系統
 5. 社交功能
 
-## Firebase 配置
+## 伺服器與登入
 
-```typescript
-const firebaseConfig = {
-  apiKey: "AIzaSyBVkl66EYpcIaSM46XhQZB_yWwVVd8dUhw",
-  authDomain: "the-vale-of-eternity.firebaseapp.com",
-  databaseURL: "https://the-vale-of-eternity-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "the-vale-of-eternity",
-  storageBucket: "the-vale-of-eternity.firebasestorage.app",
-  messagingSenderId: "465091637532",
-  appId: "1:465091637532:web:e9ffb9e91532d6ea06cad9",
-  measurementId: "G-8W75K5SH0Y"
-}
-```
+對局伺服器與登入見 `docs/lobby-sso.md`。

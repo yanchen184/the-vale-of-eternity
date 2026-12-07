@@ -5,8 +5,8 @@
  */
 console.log('[services/effect-processor.ts] v4.8.0 loaded')
 
-import { ref, get, update } from 'firebase/database'
-import { database } from '@/lib/firebase'
+import { ref, get, update } from '@/lib/db'
+import { database } from '@/lib/database'
 import { getBaseCardById } from '@/data/cards'
 import type { CardEffect } from '@/types/cards'
 // Note: CardTemplate is used indirectly via getBaseCardById return type

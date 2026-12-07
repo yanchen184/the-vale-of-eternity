@@ -55,11 +55,11 @@
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
 |---|---|---|---|---|
-| 依序選神器 | ART-1 | `tests/emulator/current-state.test.ts` | ART-1 依先手順序選擇，全員確認後才標為完成 | 已驗 |
-| 不可連續選同一個 | ART-2 | `tests/emulator/current-state.test.ts` | ART-2 不可連續兩回合選同一個神器 | 已驗 |
-| 缺口：沒有擴充牌 | ROOM-6 | `tests/emulator/current-state.test.ts` | ROOM-6 缺口：擴充模式仍是 70 張基本牌 | 已驗 |
-| 缺口：可在選神器前選牌 | ART-3 | `tests/emulator/current-state.test.ts` | ART-3 缺口：服務允許在選神器前先選牌 | 已驗 |
-| 缺口：賢者之石卡住選擇 | ART-4 | `tests/emulator/current-state.test.ts` | ART-4 缺口：庇護所沒有牌時選賢者之石，選擇流程無法往下 | 已驗 |
+| 依序選神器 | ART-1 | `tests/server/current-state.test.ts` | ART-1 依先手順序選擇，全員確認後才標為完成 | 已驗 |
+| 不可連續選同一個 | ART-2 | `tests/server/current-state.test.ts` | ART-2 不可連續兩回合選同一個神器 | 已驗 |
+| 缺口：沒有擴充牌 | ROOM-6 | `tests/server/current-state.test.ts` | ROOM-6 缺口：擴充模式仍是 70 張基本牌 | 已驗 |
+| 缺口：可在選神器前選牌 | ART-3 | `tests/server/current-state.test.ts` | ART-3 缺口：服務允許在選神器前先選牌 | 已驗 |
+| 缺口：賢者之石卡住選擇 | ART-4 | `tests/server/current-state.test.ts` | ART-4 缺口：庇護所沒有牌時選賢者之石，選擇流程無法往下 | 已驗 |
 
 - 行動型神器只有 `incense_burner`、`monkey_king_staff`、`book_of_thoth` 有處理程式；由讀碼得出，效果未測。
 - 80 分結束門檻由 ROUND-2b 驗證；擴充模式從畫面打完一局由 `table-experience` 的 EXP-1 驗證（固定打法，未涵蓋各神器效果）；額外區域未測。

@@ -61,15 +61,15 @@
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
 |---|---|---|---|---|
-| 自動結束 | ROUND-2 | `tests/emulator/current-state.test.ts` | ROUND-2 %s：第 %i 回合、最高 %i 分 → %s | 已驗 |
-| 自動結束 | ROUND-2b | `tests/emulator/current-state.test.ts` | ROUND-2b 擴充模式 80 分才結束 | 已驗 |
-| 自動結束 | FULL-1 | `tests/emulator/full-game.test.ts` | FULL-1 固定牌序：沒人達 60 分，打滿 10 回合後結束，中途洗回棄牌，牌數守恆 | 已驗 |
-| 自動結束 | FULL-2 | `tests/emulator/full-game.test.ts` | FULL-2 固定牌序：有人達 60 分，該回合結算完就結束，不打到第 10 回合 | 已驗 |
-| 自動結束 | FULL-3 | `tests/emulator/full-game.test.ts` | FULL-3 隨機牌序：依規則在第 10 回合或有人達 60 分時結束，牌數守恆 | 已驗 |
+| 自動結束 | ROUND-2 | `tests/server/current-state.test.ts` | ROUND-2 %s：第 %i 回合、最高 %i 分 → %s | 已驗 |
+| 自動結束 | ROUND-2b | `tests/server/current-state.test.ts` | ROUND-2b 擴充模式 80 分才結束 | 已驗 |
+| 自動結束 | FULL-1 | `tests/server/full-game.test.ts` | FULL-1 固定牌序：沒人達 60 分，打滿 10 回合後結束，中途洗回棄牌，牌數守恆 | 已驗 |
+| 自動結束 | FULL-2 | `tests/server/full-game.test.ts` | FULL-2 固定牌序：有人達 60 分，該回合結算完就結束，不打到第 10 回合 | 已驗 |
+| 自動結束 | FULL-3 | `tests/server/full-game.test.ts` | FULL-3 隨機牌序：依規則在第 10 回合或有人達 60 分時結束，牌數守恆 | 已驗 |
 | 自動結束 | — | `src/services/__tests__/round-transition.test.ts` | shouldEndGame | 已驗 |
-| 最終分數 | SCORE-1 | `tests/emulator/current-state.test.ts` | SCORE-1 最終分數就是計分軌分數，計算時不改寫它 | 已驗 |
+| 最終分數 | SCORE-1 | `tests/server/current-state.test.ts` | SCORE-1 最終分數就是計分軌分數，計算時不改寫它 | 已驗 |
 | 最終分數 | — | `src/lib/__tests__/final-ranking.test.ts` | rankFinalStandings | 已驗 |
-| 空場地計分 | SCORE-2 | `tests/emulator/current-state.test.ts` | SCORE-2 場上沒牌也能計分；同分時場上數量多者勝，再相同則並列 | 已驗 |
-| 結束後進入最終計分 | UI-7 | `tests/emulator/current-state.ui.ts` | UI-7 兩人只靠畫面打完一局（第 10 回合或 60 分結束），結束畫面的名次與分數對得上資料庫 | 已驗 |
+| 空場地計分 | SCORE-2 | `tests/server/current-state.test.ts` | SCORE-2 場上沒牌也能計分；同分時場上數量多者勝，再相同則並列 | 已驗 |
+| 結束後進入最終計分 | UI-7 | `tests/server/current-state.ui.ts` | UI-7 兩人只靠畫面打完一局（第 10 回合或 60 分結束），結束畫面的名次與分數對得上資料庫 | 已驗 |
 
 - 原版同分規則的第二層（場上牌數相同後）以並列處理，規則書未寫更細的判定。

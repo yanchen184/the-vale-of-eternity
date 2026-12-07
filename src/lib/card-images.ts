@@ -241,26 +241,6 @@ export function getCardImageCount(): number {
 }
 
 /**
- * Preload all card images for better performance
- * @returns Promise that resolves when all images are loaded
- */
-export function preloadCardImages(): Promise<void[]> {
-  const imagePromises = Object.values(CARD_IMAGE_MAP).map(filename => {
-    return new Promise<void>((resolve) => {
-      const img = new Image()
-      img.onload = () => resolve()
-      img.onerror = () => {
-        console.warn(`[card-images] Failed to preload: ${filename}`)
-        resolve() // Don't fail the whole batch
-      }
-      img.src = `${BASE_PATH}/${filename}`
-    })
-  })
-
-  return Promise.all(imagePromises)
-}
-
-/**
  * Get card back image path
  * @returns Path to card back image
  */

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-選牌、行動、結算與換回合。程式基準為分支 `yanchen184/chore-openspec-current-state`。本檔描述目前行為；名稱以「缺口」開頭的需求是已知錯誤，不是目標，修正時應改寫。
+選牌、行動、結算與換回合。本檔描述目前行為；名稱以「缺口」開頭的需求是已知錯誤，不是目標，修正時應改寫。
 
 ## Requirements
 
@@ -222,7 +222,7 @@
 
 ### Requirement: 同時操作不重複扣款或複製牌
 
-召喚、收回手牌、拿石頭、丟石頭 SHALL 在同一筆 RTDB 交易內讀取、檢查並寫入，同一位玩家同時送出的操作不會重複付款、重複退款、讓牌消失或超過石頭上限。
+召喚、收回手牌、拿石頭、丟石頭 SHALL 在對局伺服器依序執行，每個動作讀取、檢查並寫入完成後才處理下一個，同一位玩家同時送出的操作不會重複付款、重複退款、讓牌消失或超過石頭上限。
 
 #### Scenario: 同一張牌同時召喚兩次（CONC-1）
 
@@ -246,7 +246,7 @@
 
 ### Requirement: 結算與回合結束只生效一次
 
-處理結算牌、結束回合、結束結算 SHALL 在同一筆 RTDB 交易內檢查輪次與待處理牌並寫入，重複送出時只有一次生效。
+處理結算牌、結束回合、結束結算 SHALL 在對局伺服器依序執行並檢查輪次與待處理牌，重複送出時只有一次生效。
 
 #### Scenario: 同一張結算牌同時處理兩次（CONC-5）
 
@@ -267,50 +267,50 @@
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
 |---|---|---|---|---|
-| 蛇形選牌 | DRAFT-1 | `tests/emulator/current-state.test.ts` | DRAFT-1 %i 人蛇形選牌，每人兩張 | 已驗 |
-| 蛇形選牌 | DRAFT-2 | `tests/emulator/current-state.test.ts` | DRAFT-2 不是自己的輪次不能選牌 | 已驗 |
-| 賣牌換石頭 | ACT-1 | `tests/emulator/current-state.test.ts` | ACT-1 賣出 %s 取得該家族的石頭 | 已驗 |
-| 場地上限 | ACT-2 | `tests/emulator/current-state.test.ts` | ACT-2 場上數量以回合數為上限 | 已驗 |
-| 召喚付費 | ACT-3 | `tests/emulator/current-state.test.ts` | ACT-3 召喚要付卡片費用的石頭；石頭不夠就拒絕且不動任何狀態 | 已驗 |
-| 召喚付費 | ACT-3b | `tests/emulator/current-state.test.ts` | ACT-3b 付款湊不剛好時溢付最少，不找零 | 已驗 |
-| 召喚付費 | COST-1..4 | `tests/emulator/rule-fixes.test.ts` | COST-1 至 COST-4（飛馬、駿鷹降費與疊加） | 已驗 |
+| 蛇形選牌 | DRAFT-1 | `tests/server/current-state.test.ts` | DRAFT-1 %i 人蛇形選牌，每人兩張 | 已驗 |
+| 蛇形選牌 | DRAFT-2 | `tests/server/current-state.test.ts` | DRAFT-2 不是自己的輪次不能選牌 | 已驗 |
+| 賣牌換石頭 | ACT-1 | `tests/server/current-state.test.ts` | ACT-1 賣出 %s 取得該家族的石頭 | 已驗 |
+| 場地上限 | ACT-2 | `tests/server/current-state.test.ts` | ACT-2 場上數量以回合數為上限 | 已驗 |
+| 召喚付費 | ACT-3 | `tests/server/current-state.test.ts` | ACT-3 召喚要付卡片費用的石頭；石頭不夠就拒絕且不動任何狀態 | 已驗 |
+| 召喚付費 | ACT-3b | `tests/server/current-state.test.ts` | ACT-3b 付款湊不剛好時溢付最少，不找零 | 已驗 |
+| 召喚付費 | COST-1..4 | `tests/server/rule-fixes.test.ts` | COST-1 至 COST-4（飛馬、駿鷹降費與疊加） | 已驗 |
 | 召喚付費 | — | `src/lib/__tests__/stone-payment.test.ts` | selectStonePayment、applyStonePayment、refundStonePayment | 已驗 |
 | 召喚付費 | — | `src/lib/__tests__/card-rules.test.ts` | effectiveSummonCost | 已驗 |
-| 石頭上限 | ACT-4 | `tests/emulator/current-state.test.ts` | ACT-4 只有輪到的玩家能在行動階段拿石頭，最多拿到上限 4 顆 | 已驗 |
-| 石頭上限 | LIMIT-1 | `tests/emulator/rule-fixes.test.ts` | LIMIT-1 未超過上限時不能手動丟石頭（召喚費用由系統扣，不會重複扣） | 已驗 |
-| 石頭上限 | LIMIT-2 | `tests/emulator/rule-fixes.test.ts` | LIMIT-2 超過 4 顆時，召喚、賣牌、結束回合都被擋；丟到 4 顆後恢復 | 已驗 |
-| 石頭上限 | LIMIT-3 | `tests/emulator/rule-fixes.test.ts` | LIMIT-3 屬性石也算顆數 | 已驗 |
-| 石頭上限 | LIMIT-4 | `tests/emulator/rule-fixes.test.ts` | LIMIT-4 場上有赫斯提亞 F001 時上限 6 顆 | 已驗 |
-| 石頭上限 | LIMIT-5 | `tests/emulator/rule-fixes.test.ts` | LIMIT-5 單人房同樣套用石頭上限與降費 | 已驗 |
+| 石頭上限 | ACT-4 | `tests/server/current-state.test.ts` | ACT-4 只有輪到的玩家能在行動階段拿石頭，最多拿到上限 4 顆 | 已驗 |
+| 石頭上限 | LIMIT-1 | `tests/server/rule-fixes.test.ts` | LIMIT-1 未超過上限時不能手動丟石頭（召喚費用由系統扣，不會重複扣） | 已驗 |
+| 石頭上限 | LIMIT-2 | `tests/server/rule-fixes.test.ts` | LIMIT-2 超過 4 顆時，召喚、賣牌、結束回合都被擋；丟到 4 顆後恢復 | 已驗 |
+| 石頭上限 | LIMIT-3 | `tests/server/rule-fixes.test.ts` | LIMIT-3 屬性石也算顆數 | 已驗 |
+| 石頭上限 | LIMIT-4 | `tests/server/rule-fixes.test.ts` | LIMIT-4 場上有赫斯提亞 F001 時上限 6 顆 | 已驗 |
+| 石頭上限 | LIMIT-5 | `tests/server/rule-fixes.test.ts` | LIMIT-5 單人房同樣套用石頭上限與降費 | 已驗 |
 | 石頭上限 | — | `src/lib/__tests__/card-rules.test.ts` | countStones、stoneLimit、excessStones | 已驗 |
-| 撤銷召喚 | UNDO-1 | `tests/emulator/rule-fixes.test.ts` | UNDO-1 同回合把剛召喚的牌收回手牌，退還付出的石頭 | 已驗 |
-| 撤銷召喚 | UNDO-2 | `tests/emulator/rule-fixes.test.ts` | UNDO-2 前幾回合召喚的牌收回手牌，不退石頭 | 已驗 |
-| 被拒絕的結束不改任何資料 | ACT-5 | `tests/emulator/current-state.test.ts` | ACT-5 非自己回合按結束會被拒絕，捕捉的牌不變 | 已驗 |
-| 結算階段不能召喚 | ACT-7 | `tests/emulator/security.test.ts` | ACT-7 結算階段不能召喚 | 已驗 |
-| 玩家不能自行改分或翻面 | ACT-6 | `tests/emulator/current-state.test.ts` | ACT-6 玩家不能自行改分或翻面：服務沒有這兩個方法，分數不變 | 已驗 |
-| 結算待處理牌 | RES-1 | `tests/emulator/current-state.test.ts` | RES-1 場上都有牌時，列出已實作的結算牌；未處理完不能結束 | 已驗 |
-| 空場地與空手牌 | RES-2 | `tests/emulator/current-state.test.ts` | RES-2 有玩家場上沒牌時，其他人的結算效果照常列出 | 已驗 |
-| 空場地與空手牌 | RES-3 | `tests/emulator/current-state.test.ts` | RES-3 手牌為空時發動小惡魔 F002，牌回到手牌並能結束結算 | 已驗 |
-| 兩條結束結算的路徑規則相同 | RES-4 | `tests/emulator/current-state.test.ts` | RES-4 結算時按「回合結束」（passTurn）也要先處理完待處理的牌 | 已驗 |
-| 兩條結束結算的路徑規則相同 | RES-5 | `tests/emulator/current-state.test.ts` | RES-5 用「回合結束」或「結束結算」進下一回合，市場都補到人數×2 張 | 已驗 |
-| 進結算的同一筆寫入列好待處理牌 | RES-6 | `tests/emulator/current-state.test.ts` | RES-6 進結算的同一筆寫入就列好待處理的牌並重設效果發動標記，不會有「已進結算但沒有待處理牌」的空窗 | 已驗 |
-| 換回合 | ROUND-1 | `tests/emulator/current-state.test.ts` | ROUND-1 全員結束後進下一回合，先手往下一位 | 已驗 |
-| 牌庫不足時洗回棄牌 | ROUND-3 | `tests/emulator/current-state.test.ts` | ROUND-3 牌庫不夠時把棄牌堆洗回牌庫，市場仍補到 8 張 | 已驗 |
-| 牌庫不足時洗回棄牌 | ROUND-4 | `tests/emulator/current-state.test.ts` | ROUND-4 牌庫與棄牌堆都不夠時，選完剩下的牌就結束選牌 | 已驗 |
-| 牌庫不足時洗回棄牌 | ROUND-4b | `tests/emulator/current-state.test.ts` | ROUND-4b 牌庫與棄牌堆都空時，直接進行動階段 | 已驗 |
+| 撤銷召喚 | UNDO-1 | `tests/server/rule-fixes.test.ts` | UNDO-1 同回合把剛召喚的牌收回手牌，退還付出的石頭 | 已驗 |
+| 撤銷召喚 | UNDO-2 | `tests/server/rule-fixes.test.ts` | UNDO-2 前幾回合召喚的牌收回手牌，不退石頭 | 已驗 |
+| 被拒絕的結束不改任何資料 | ACT-5 | `tests/server/current-state.test.ts` | ACT-5 非自己回合按結束會被拒絕，捕捉的牌不變 | 已驗 |
+| 結算階段不能召喚 | SRV-7 | `tests/server/server-actions.test.ts` | SRV-7 非法行動回傳服務的錯誤訊息：結算階段不能召喚、不是自己的回合不能結束 | 已驗 |
+| 玩家不能自行改分或翻面 | ACT-6 | `tests/server/current-state.test.ts` | ACT-6 玩家不能自行改分或翻面：服務沒有這兩個方法，分數不變 | 已驗 |
+| 結算待處理牌 | RES-1 | `tests/server/current-state.test.ts` | RES-1 場上都有牌時，列出已實作的結算牌；未處理完不能結束 | 已驗 |
+| 空場地與空手牌 | RES-2 | `tests/server/current-state.test.ts` | RES-2 有玩家場上沒牌時，其他人的結算效果照常列出 | 已驗 |
+| 空場地與空手牌 | RES-3 | `tests/server/current-state.test.ts` | RES-3 手牌為空時發動小惡魔 F002，牌回到手牌並能結束結算 | 已驗 |
+| 兩條結束結算的路徑規則相同 | RES-4 | `tests/server/current-state.test.ts` | RES-4 結算時按「回合結束」（passTurn）也要先處理完待處理的牌 | 已驗 |
+| 兩條結束結算的路徑規則相同 | RES-5 | `tests/server/current-state.test.ts` | RES-5 用「回合結束」或「結束結算」進下一回合，市場都補到人數×2 張 | 已驗 |
+| 進結算的同一筆寫入列好待處理牌 | RES-6 | `tests/server/current-state.test.ts` | RES-6 進結算的同一筆寫入就列好待處理的牌並重設效果發動標記，不會有「已進結算但沒有待處理牌」的空窗 | 已驗 |
+| 換回合 | ROUND-1 | `tests/server/current-state.test.ts` | ROUND-1 全員結束後進下一回合，先手往下一位 | 已驗 |
+| 牌庫不足時洗回棄牌 | ROUND-3 | `tests/server/current-state.test.ts` | ROUND-3 牌庫不夠時把棄牌堆洗回牌庫，市場仍補到 8 張 | 已驗 |
+| 牌庫不足時洗回棄牌 | ROUND-4 | `tests/server/current-state.test.ts` | ROUND-4 牌庫與棄牌堆都不夠時，選完剩下的牌就結束選牌 | 已驗 |
+| 牌庫不足時洗回棄牌 | ROUND-4b | `tests/server/current-state.test.ts` | ROUND-4b 牌庫與棄牌堆都空時，直接進行動階段 | 已驗 |
 | 牌庫不足時洗回棄牌 | — | `src/services/__tests__/round-transition.test.ts` | drawCards、locationUpdatesForDraw | 已驗 |
-| 4 人完整對局 | FULL-1 | `tests/emulator/full-game.test.ts` | FULL-1 固定牌序：沒人達 60 分，打滿 10 回合後結束，中途洗回棄牌，牌數守恆 | 已驗 |
-| 4 人完整對局 | FULL-2 | `tests/emulator/full-game.test.ts` | FULL-2 固定牌序：有人達 60 分，該回合結算完就結束，不打到第 10 回合 | 已驗 |
-| 4 人完整對局 | FULL-3 | `tests/emulator/full-game.test.ts` | FULL-3 隨機牌序：依規則在第 10 回合或有人達 60 分時結束，牌數守恆 | 已驗 |
-| 同時操作不重複扣款或複製牌 | CONC-1 | `tests/emulator/rule-fixes.test.ts` | CONC-1 同一張小惡魔 F002 同時召喚兩次：只成功一次，只付一次費用、只拿一次效果石頭 | 已驗 |
-| 同時操作不重複扣款或複製牌 | CONC-2 | `tests/emulator/rule-fixes.test.ts` | CONC-2 同時召喚兩張不同的手牌：兩張都在場上，費用各付一次，沒有牌消失 | 已驗 |
-| 同時操作不重複扣款或複製牌 | CONC-3 | `tests/emulator/rule-fixes.test.ts` | CONC-3 同時收回同一張剛召喚的牌兩次：只退一次石頭，手牌只有一張 | 已驗 |
-| 同時操作不重複扣款或複製牌 | CONC-4 | `tests/emulator/rule-fixes.test.ts` | CONC-4 持有 3 顆時同時拿兩顆：只成功一次，停在上限 4 顆 | 已驗 |
-| 結算與回合結束只生效一次 | CONC-5 | `tests/emulator/security.test.ts` | CONC-5 同一張結算牌同時處理兩次：效果只套用一次 | 已驗 |
-| 結算與回合結束只生效一次 | CONC-6 | `tests/emulator/security.test.ts` | CONC-6 同時按兩次回合結束：只結束一次，輪到下一位 | 已驗 |
-| 結算與回合結束只生效一次 | CONC-7 | `tests/emulator/security.test.ts` | CONC-7 結算時同時按兩次結束結算：只結束一次 | 已驗 |
+| 4 人完整對局 | FULL-1 | `tests/server/full-game.test.ts` | FULL-1 固定牌序：沒人達 60 分，打滿 10 回合後結束，中途洗回棄牌，牌數守恆 | 已驗 |
+| 4 人完整對局 | FULL-2 | `tests/server/full-game.test.ts` | FULL-2 固定牌序：有人達 60 分，該回合結算完就結束，不打到第 10 回合 | 已驗 |
+| 4 人完整對局 | FULL-3 | `tests/server/full-game.test.ts` | FULL-3 隨機牌序：依規則在第 10 回合或有人達 60 分時結束，牌數守恆 | 已驗 |
+| 同時操作不重複扣款或複製牌 | CONC-1 | `tests/server/rule-fixes.test.ts` | CONC-1 同一張小惡魔 F002（0 費）同時召喚兩次：只成功一次，只拿一次效果石頭 | 已驗 |
+| 同時操作不重複扣款或複製牌 | CONC-2 | `tests/server/rule-fixes.test.ts` | CONC-2 同時召喚兩張不同的手牌：兩張都在場上，費用各付一次，沒有牌消失 | 已驗 |
+| 同時操作不重複扣款或複製牌 | CONC-3 | `tests/server/rule-fixes.test.ts` | CONC-3 同時收回同一張剛召喚的牌兩次：只退一次石頭，手牌只有一張 | 已驗 |
+| 同時操作不重複扣款或複製牌 | CONC-4 | `tests/server/rule-fixes.test.ts` | CONC-4 持有 3 顆時同時拿兩顆：只成功一次，停在上限 4 顆 | 已驗 |
+| 結算與回合結束只生效一次 | CONC-5 | `tests/server/server-actions.test.ts` | SRV-10 同一張結算牌同時處理兩次：效果只套用一次 | 已驗 |
+| 結算與回合結束只生效一次 | CONC-6 | `tests/server/server-actions.test.ts` | SRV-9 同時按兩次回合結束：只結束一次 | 已驗 |
+| 結算與回合結束只生效一次 | CONC-7 | `tests/server/server-actions.test.ts` | SRV-14 結算時同時按兩次結束結算：只結束一次 | 已驗 |
 
-- ROUND-3、ROUND-4、RES-5 直接把狀態設為結算來推進；FULL-1 至 FULL-3 從開局只透過服務方法打完一局，打法固定，不涵蓋各牌效果的選擇。FULL-1、FULL-2 的牌序可重現：開局洗牌期間以固定種子取代測試行程的 `Math.random`，棄牌洗回牌庫時改用依種子與牌內容排序的洗牌（`tests/emulator/seeded.ts`，由 setup 檔 `tests/emulator/seeded-reshuffle.ts` 替換抽牌時的洗牌），交易重跑也得到同一順序；伺服器模式的洗牌在 functions emulator 執行，種子無效，只跑 FULL-3。
+- ROUND-3、ROUND-4、RES-5 直接把狀態設為結算來推進；FULL-1 至 FULL-3 從開局只透過服務方法打完一局，打法固定，不涵蓋各牌效果的選擇。FULL-1、FULL-2 的牌序可重現：開局洗牌期間以固定種子取代測試行程的 `Math.random`，棄牌洗回牌庫時改用依種子與牌內容排序的洗牌（`tests/server/seeded.ts`，由 setup 檔 `tests/server/seeded-reshuffle.ts` 替換抽牌時的洗牌）。
 - 降費套用 A002、A006 與擴充牌 DLC_F006（見 `card-effects` 規格）；免費召喚見 `card-effects` 規格。
 - 付款組合由系統自動選，玩家不能指定要付哪些石頭。
 - 拿石頭與退款不扣減銀行庫存。
@@ -318,5 +318,3 @@
 - 原版放逐要付回合數的石頭，目前免費。
 - 有牌被退回牌庫時，卡住的回合可能不同，未測。
 - `returnFieldCardToHand`、`discardFieldCard` 的回合限制只讀過程式，未測。
-- 結算處理（`processResolutionCard`、`recheckConditionalCards`）與 `passTurn` 的石頭上限檢查、捕捉牌清除仍在交易外，同時操作未測。
-- RTDB 沒有安全規則與登入驗證，`playerId` 由前端傳入，任何人都能以其他玩家身分寫入。
