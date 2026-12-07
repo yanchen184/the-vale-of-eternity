@@ -137,5 +137,5 @@
 
 - `src/lib/firebase.ts` 的連線目標由讀碼確認；未實際寫入正式資料庫。
 - 規則檔為 `database.rules.json`，只在本機 emulator 驗過；正式環境需先在 Firebase 主控台啟用匿名登入，再手動部署規則，本分支沒有部署。
-- 規則只檢查身分與輪次，不檢查遊戲邏輯：成員隨時可直接改自己玩家資料（含分數、石頭）；目前輪次的玩家，以及等待、選牌階段的任何成員，可直接寫入共用狀態。要完全防止需把遊戲邏輯移到 Cloud Functions，需 Blaze 付費方案；設計、成本與遷移限制見 `openspec/changes/server-authoritative-actions`，尚未實作。
+- 規則只檢查身分與輪次，不檢查遊戲邏輯：對局中成員可直接改自己玩家資料（含分數、石頭）；目前輪次的玩家，以及等待、選牌階段的任何成員，可直接寫入共用狀態。行動紀錄 `actionLog` 只能新增自己的紀錄（自己的 uid 與房內名稱），既有紀錄的欄位不能改、整份不能刪，但單筆刪除與截短擋不住；`actionLogs` 不能寫入；狀態為 `ENDED` 後成員不能再寫入房間（`tests/emulator/tamper.test.ts` TAMP-1 至 TAMP-6、KNOWN-1 至 KNOWN-5）。要完全防止需用伺服器權威模式（`database.rules.server.json` 與 `gameAction`，需 Blaze 付費方案，見 `openspec/changes/server-authoritative-actions`），尚未部署；伺服器模式下 KNOWN-1 至 KNOWN-5 對應的寫入都被拒（`tests/emulator/server/tamper.test.ts` TAMP-S1 至 TAMP-S3），兩種模式逐項對照見 `docs/lobby-sso.md`「規則模式與伺服器模式的安全差異」。
 - 部署規則前建立、沒有 `roomCodes` 索引的舊房間，部署後無法以房號加入。

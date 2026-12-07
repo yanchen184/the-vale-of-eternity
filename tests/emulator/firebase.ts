@@ -25,7 +25,9 @@ function createApp(name?: string): FirebaseApp {
   return name ? initializeApp(options, name) : initializeApp(options)
 }
 
-function connectDatabase(app: FirebaseApp, mockUserToken?: string | { sub: string }): Database {
+type MockToken = { sub: string; lobby?: boolean; lobbyName?: string }
+
+function connectDatabase(app: FirebaseApp, mockUserToken?: string | MockToken): Database {
   const db = getDatabase(app)
   connectDatabaseEmulator(db, dbHost, dbPort, mockUserToken ? { mockUserToken } : {})
   return db
@@ -56,13 +58,44 @@ export const adminDatabase: Database = connectDatabase(createApp('admin'), 'owne
 export const guestDatabase: Database = connectDatabase(createApp('guest'))
 
 const identities = new Map<string, Database>()
+const lobbyPlayers = new Map<string, string>()
+
+/** 登記後，actAs(uid) 一律以大廳帳號（暱稱 lobbyName）送出。 */
+export function registerLobbyPlayer(uid: string, lobbyName: string): void {
+  lobbyPlayers.set(uid, lobbyName)
+}
+
+export function isLobbyPlayer(uid: string): boolean {
+  return lobbyPlayers.has(uid)
+}
+
+/** registerLobbyPlayer 登記的大廳暱稱；不是大廳帳號時為 undefined。 */
+export function lobbyNameOf(uid: string): string | undefined {
+  return lobbyPlayers.get(uid)
+}
 
 /** 之後的 `database` 操作都以 uid 身分送出（emulator 的 mock token）。 */
 export function actAs(uid: string): void {
+  const lobbyName = lobbyPlayers.get(uid)
+  if (lobbyName !== undefined) {
+    actAsLobby(uid, lobbyName)
+    return
+  }
   let db = identities.get(uid)
   if (!db) {
     db = connectDatabase(createApp(`uid:${uid}`), { sub: uid })
     identities.set(uid, db)
+  }
+  database = db
+}
+
+/** 以大廳帳號的身分送出：token 帶 `lobby: true` 與大廳暱稱 `lobbyName`。 */
+export function actAsLobby(uid: string, lobbyName: string): void {
+  const key = `lobby:${uid}:${lobbyName}`
+  let db = identities.get(key)
+  if (!db) {
+    db = connectDatabase(createApp(key), { sub: uid, lobby: true, lobbyName })
+    identities.set(key, db)
   }
   database = db
 }

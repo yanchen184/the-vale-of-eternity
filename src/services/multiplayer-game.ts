@@ -4032,22 +4032,27 @@ export class MultiplayerGameService {
     console.log(`[MultiplayerGame] Adding action log: ${playerName} ${action} ${cardName || ''}`)
 
     const gameRef = ref(database, `games/${gameId}`)
+    const logRef = ref(database, `games/${gameId}/actionLog`)
     const snapshot = await get(gameRef)
 
     if (!snapshot.exists()) {
       throw new Error('Game not found')
     }
 
-    const gameData = snapshot.val() as GameRoom
+    const gameData = snapshot.val() as GameRoom & { players?: Record<string, PlayerState> }
     const currentRound = gameData.currentRound || 1
-    const currentLogs = gameData.actionLog || []
+    const storedName = gameData.players?.[playerId]?.name
+    if (typeof storedName !== 'string') {
+      throw new Error('Player not in game')
+    }
 
+    // 紀錄上的名稱一律取房間裡的玩家名稱，不採用呼叫端傳入的 playerName
     const newLog: ActionLogEntry = {
       id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
       timestamp: Date.now(),
       round: currentRound,
       playerId,
-      playerName,
+      playerName: storedName,
       action,
     }
 
@@ -4059,10 +4064,9 @@ export class MultiplayerGameService {
       newLog.details = details
     }
 
-    await update(gameRef, {
-      actionLog: [...currentLogs, newLog],
-      updatedAt: Date.now(),
-    })
+    // 規則不允許改寫既有紀錄；用交易避免兩位玩家同時新增時寫到同一格
+    await runTransaction(logRef, (logs: ActionLogEntry[] | null) => [...(logs ?? []), newLog])
+    await update(gameRef, { updatedAt: Date.now() })
 
     console.log(`[MultiplayerGame] Action log added successfully`)
   }

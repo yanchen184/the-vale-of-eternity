@@ -9,7 +9,8 @@
     "games": {
       "$gameId": {
         ".read": "auth != null && data.child('players').child(auth.uid).exists()",
-        ".write": "auth != null && newData.exists() && ((!data.exists() && newData.child('hostId').val() === auth.uid && newData.child('playerIds/0').val() === auth.uid && newData.child('players').child(auth.uid).exists() && newData.child('status').val() === 'WAITING') || (data.child('players').child(auth.uid).exists() && ((data.child('status').val() !== 'ACTION' && data.child('status').val() !== 'RESOLUTION') || data.child('playerIds').child('' + data.child('currentPlayerIndex').val()).val() === auth.uid)))",
+        ".write": "auth != null && newData.exists() && ((!data.exists() && newData.child('hostId').val() === auth.uid && newData.child('playerIds/0').val() === auth.uid && newData.child('players').child(auth.uid).exists() && newData.child('status').val() === 'WAITING') || (data.child('players').child(auth.uid).exists() && data.child('status').val() !== 'ENDED' && ((data.child('status').val() !== 'ACTION' && data.child('status').val() !== 'RESOLUTION') || data.child('playerIds').child('' + data.child('currentPlayerIndex').val()).val() === auth.uid)))",
+        ".validate": "!data.child('actionLog').exists() || newData.child('actionLog').exists()",
         "hostId": {
           ".validate": "!data.exists() || newData.val() === data.val()"
         },
@@ -28,12 +29,15 @@
         },
         "players": {
           "$playerId": {
-            ".write": "auth != null && auth.uid === $playerId && ((!data.exists() && root.child('games').child($gameId).child('status').val() === 'WAITING' && newData.child('playerId').val() === auth.uid && newData.parent().parent().child('playerIds').child(newData.child('index').val() + '').val() === auth.uid) || (data.exists() && newData.exists()))",
+            ".write": "auth != null && auth.uid === $playerId && ((!data.exists() && root.child('games').child($gameId).child('status').val() === 'WAITING' && newData.child('playerId').val() === auth.uid && newData.parent().parent().child('playerIds').child(newData.child('index').val() + '').val() === auth.uid) || (data.exists() && newData.exists() && root.child('games').child($gameId).child('status').val() !== 'ENDED'))",
             "playerId": {
               ".validate": "!data.exists() || newData.val() === data.val()"
             },
             "index": {
               ".validate": "!data.exists() || newData.val() === data.val()"
+            },
+            "name": {
+              ".validate": "newData.isString() && (data.exists() ? newData.val() === data.val() : ($playerId !== auth.uid || auth.token.lobby !== true || newData.val() === auth.token.lobbyName))"
             }
           }
         },
@@ -44,10 +48,22 @@
           ".write": "auth != null && root.child('games').child($gameId).child('players').child(auth.uid).exists()"
         },
         "actionLog": {
-          ".write": "auth != null && root.child('games').child($gameId).child('players').child(auth.uid).exists()"
+          ".write": "auth != null && root.child('games').child($gameId).child('players').child(auth.uid).exists()",
+          "$entry": {
+            ".validate": "newData.hasChildren() && (!data.child('cardName').exists() || newData.child('cardName').exists()) && (!data.child('details').exists() || newData.child('details').exists()) && (data.exists() || (newData.hasChildren(['id', 'timestamp', 'round', 'playerId', 'playerName', 'action']) && newData.child('playerId').val() === auth.uid && newData.child('playerName').val() === newData.parent().parent().child('players').child(auth.uid).child('name').val()))",
+            "id": { ".validate": "newData.isString() && (!data.exists() || newData.val() === data.val())" },
+            "timestamp": { ".validate": "newData.isNumber() && (!data.exists() || newData.val() === data.val())" },
+            "round": { ".validate": "newData.isNumber() && (!data.exists() || newData.val() === data.val())" },
+            "playerId": { ".validate": "newData.isString() && (!data.exists() || newData.val() === data.val())" },
+            "playerName": { ".validate": "newData.isString() && (!data.exists() || newData.val() === data.val())" },
+            "action": { ".validate": "newData.isString() && newData.val().length <= 50 && (!data.exists() || newData.val() === data.val())" },
+            "cardName": { ".validate": "newData.isString() && newData.val().length <= 100 && (!data.exists() || newData.val() === data.val())" },
+            "details": { ".validate": "newData.isString() && newData.val().length <= 500 && (!data.exists() || newData.val() === data.val())" },
+            "$other": { ".validate": false }
+          }
         },
         "actionLogs": {
-          ".write": "auth != null && root.child('games').child($gameId).child('players').child(auth.uid).exists()"
+          ".validate": false
         },
         "updatedAt": {
           ".write": "auth != null && root.child('games').child($gameId).child('players').child(auth.uid).exists()"

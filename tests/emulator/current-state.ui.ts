@@ -129,7 +129,7 @@ test('UI-6 手機 390×844：建房、選牌、賣牌、召喚、結算都點得
   await Promise.all([host.context().close(), guest.context().close()])
 })
 
-test('UI-7 兩人只靠畫面打完 10 回合，結束畫面的名次與分數對得上資料庫', async ({ browser }) => {
+test('UI-7 兩人只靠畫面打完一局（第 10 回合或 60 分結束），結束畫面的名次與分數對得上資料庫', async ({ browser }) => {
   test.setTimeout(900_000)
   const pages = await startGame(browser)
   const gameId = gameIdOf(pages[0])
