@@ -2280,6 +2280,21 @@ export function MultiplayerGame() {
   void handleMoveFromSanctuary
 
   // Main Game UI with Symmetric Layout
+  const discardPileButton = (
+    <button
+      type="button"
+      onClick={() => setShowMarketDiscardModal(true)}
+      className="flex w-full items-center justify-center gap-2 px-4 py-3 rounded-lg bg-purple-600/90 border-2 border-purple-400/50 hover:bg-purple-500 hover:border-purple-300 active:scale-95 transition-all duration-200 shadow-xl"
+      data-testid="discard-pile-button"
+    >
+      <span className="text-sm font-semibold text-white">🗑️ 棄置牌堆</span>
+      <div className="flex items-center gap-1 bg-white/20 px-2 py-1 rounded-full">
+        <span className="text-sm text-amber-300 font-bold">{discardedCards.length}</span>
+        <span className="text-xs text-white">張</span>
+      </div>
+    </button>
+  )
+
   return (
     <>
       <GameLayout
@@ -2295,20 +2310,7 @@ export function MultiplayerGame() {
               />
             </div>
 
-            <div className="self-end lg:fixed lg:bottom-4 lg:right-4 lg:z-50">
-              <button
-                type="button"
-                onClick={() => setShowMarketDiscardModal(true)}
-                className="flex items-center gap-2 px-4 py-3 rounded-lg bg-purple-600/90 border-2 border-purple-400/50 hover:bg-purple-500 hover:border-purple-300 hover:scale-105 active:scale-95 transition-all duration-200 shadow-xl"
-                data-testid="discard-pile-button"
-              >
-                <span className="text-sm font-semibold text-white">🗑️ 棄置牌堆</span>
-                <div className="flex items-center gap-1 bg-white/20 px-2 py-1 rounded-full">
-                  <span className="text-sm text-amber-300 font-bold">{discardedCards.length}</span>
-                  <span className="text-xs text-white">張</span>
-                </div>
-              </button>
-            </div>
+            <div className="self-end lg:hidden">{discardPileButton}</div>
           </>
         }
         header={
@@ -2355,6 +2357,7 @@ export function MultiplayerGame() {
         }
         rightSidebar={
           <RightSidebar
+            footer={discardPileButton}
             bankCoins={gameRoom.bankCoins || createEmptyStonePool()}
             playerCoins={currentPlayer?.stones || createEmptyStonePool()}
             playerName={currentPlayer?.name ?? ''}

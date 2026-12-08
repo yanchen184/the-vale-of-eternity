@@ -5,7 +5,7 @@
  */
 console.log('[components/game/RightSidebar.tsx] v5.5.0 loaded')
 
-import { memo, useRef, useCallback, useEffect, useState } from 'react'
+import { memo, useRef, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import type { StonePool } from '@/types/game'
 import { createEmptyStonePool } from '@/types/game'
@@ -81,6 +81,8 @@ export interface RightSidebarProps {
   // Action phase cards (v5.4.0)
   /** Number of current turn cards that haven't been processed (must be 0 to end turn) */
   unprocessedActionCards?: number
+  /** 桌機版固定在側欄底部、不隨內容捲動的區塊；手機版不顯示 */
+  footer?: ReactNode
 }
 
 // ============================================
@@ -111,6 +113,7 @@ export const RightSidebar = memo(function RightSidebar({
   currentPlayerStoneLimit = 4,
   // Action phase cards (v5.4.0)
   unprocessedActionCards: _unprocessedActionCards = 0,
+  footer,
 }: RightSidebarProps) {
   void _playerName // Reserved for future use
   void _bankCoins // Bank is infinite, no need to track
@@ -247,7 +250,7 @@ export const RightSidebar = memo(function RightSidebar({
   return (
     <aside
       className={cn(
-        'w-full lg:w-80 flex-shrink-0',
+        'w-full lg:w-80 lg:h-full flex-shrink-0',
         // Background with gradient
         'bg-gradient-to-b from-amber-900/10 via-slate-900/40 to-slate-900/20',
         // Glass effect
@@ -268,7 +271,7 @@ export const RightSidebar = memo(function RightSidebar({
       </div>
 
       {/* Scrollable Content */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-4 custom-scrollbar lg:pb-24">
+      <div className="flex-1 overflow-y-auto p-3 space-y-4 custom-scrollbar">
         {/* Bank - 6 Slot System */}
         <BankArea
           ref={bankAreaRef}
@@ -341,6 +344,7 @@ export const RightSidebar = memo(function RightSidebar({
 
       </div>
 
+      {footer && <div className="hidden flex-shrink-0 border-t border-amber-500/20 p-3 lg:block">{footer}</div>}
     </aside>
   )
 })
