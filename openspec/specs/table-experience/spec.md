@@ -106,6 +106,15 @@
 - **WHEN** 390×844 視窗走同一組畫面
 - **THEN** 每個畫面橫向溢出為 0，沒有小於 44 px 的點擊目標
 
+### Requirement: 行動紀錄顯示中文
+
+行動紀錄 SHALL 以中文名稱顯示每一種動作代碼（`src/lib/action-log-labels.ts` 的 `ACTION_LABELS`，含召喚效果 `card_effect`）；未知代碼顯示「其他動作」，不顯示原始代碼。
+
+#### Scenario: 召喚效果寫入紀錄
+
+- **WHEN** 召喚效果寫入一筆 `card_effect` 紀錄
+- **THEN** 行動紀錄顯示「召喚效果」
+
 ## Evidence and limits
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
@@ -117,6 +126,9 @@
 | 操作按鈕不被遮擋 | UI-5 | `tests/server/current-state.ui.ts` | UI-5 1440×900 與 1920×1080 的標準、縮小模式都點得到「完成結算」 | 已驗 |
 | 操作按鈕不被遮擋 | UI-6 | `tests/server/current-state.ui.ts` | UI-6 手機 390×844：建房、選牌、賣牌、召喚、結算都點得到，畫面不需橫向捲動 | 已驗 |
 | 從畫面打完一局 | UI-7 | `tests/server/current-state.ui.ts` | UI-7 兩人只靠畫面打完一局（第 10 回合或 60 分結束），結束畫面的名次與分數對得上資料庫 | 已驗 |
+| 行動紀錄顯示中文 | — | `src/lib/__tests__/action-log-labels.test.ts` | 掃得到寫入點（含召喚效果 card_effect） | 已驗 |
+| 行動紀錄顯示中文 | — | `src/lib/__tests__/action-log-labels.test.ts` | 每個寫入的代碼都有中文名稱 | 已驗 |
+| 行動紀錄顯示中文 | — | `src/lib/__tests__/action-log-labels.test.ts` | card_effect 顯示為中文；未知代碼不顯示原始代碼 | 已驗 |
 | 3 人與 4 人桌 | TABLE-3 | `tests/server/table.ui.ts` | TABLE-3 3 人：每一頁都顯示所有玩家，打完第 1 回合進第 2 回合 | 已驗 |
 | 3 人與 4 人桌 | TABLE-4 | `tests/server/table.ui.ts` | TABLE-4 4 人：每一頁都顯示所有玩家，打完第 1 回合進第 2 回合 | 已驗 |
 | 重新整理後還原 | RECONNECT-1 | `tests/server/table.ui.ts` | RECONNECT-1 行動階段重新整理頁面，手牌、場上、石頭與輪次照資料庫還原，並能繼續打完回合 | 已驗 |
