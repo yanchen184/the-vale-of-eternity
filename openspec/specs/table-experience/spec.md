@@ -92,6 +92,20 @@
 - **WHEN** 每回合選神器、選牌、召喚、結束回合並完成結算
 - **THEN** 第 10 回合或有人達 80 分後顯示「遊戲結束」，名次與分數和資料庫相同
 
+### Requirement: 超過石頭上限時丟石
+
+超過石頭上限時，右側欄 SHALL 顯示每種石頭的丟石按鈕；按下後到伺服器回覆前按鈕 SHALL 鎖住，回覆後（接受、拒絕或出錯）解鎖；石頭回到上限內時按鈕消失（`src/components/game/RightSidebar.tsx`）。
+
+#### Scenario: 連點只丟一顆
+
+- **WHEN** 請求還沒回覆時再按一次丟石按鈕
+- **THEN** 只送出一次請求；回覆後按鈕解鎖
+
+#### Scenario: 總數不變仍解鎖
+
+- **WHEN** 同一次更新裡別的效果 +1、丟石 -1，畫面石頭總數不變
+- **THEN** 回覆後按鈕仍解鎖，可以繼續丟
+
 ### Requirement: 桌機與手機走完整流程
 
 桌機 1440×900 與手機 390×844 SHALL 能從登入提示、狩獵、行動、結算、遊戲結束走到返回大廳；每個畫面沒有橫向捲動，可點的按鈕、連結與輸入框寬高都至少 44 px。操作紀錄與棄置牌堆按鈕在桌機 SHALL 放在左、右欄底部，不蓋住場上區與玩家計數。
@@ -133,10 +147,17 @@
 | 3 人與 4 人桌 | TABLE-4 | `tests/server/table.ui.ts` | TABLE-4 4 人：每一頁都顯示所有玩家，打完第 1 回合進第 2 回合 | 已驗 |
 | 重新整理後還原 | RECONNECT-1 | `tests/server/table.ui.ts` | RECONNECT-1 行動階段重新整理頁面，手牌、場上、石頭與輪次照資料庫還原，並能繼續打完回合 | 已驗 |
 | 從畫面打完擴充版一局 | EXP-1 | `tests/server/table.ui.ts` | EXP-1 擴充版兩人只靠畫面打完：每回合選神器，第 10 回合或 80 分結束，結束畫面對得上資料庫 | 已驗 |
+| 超過石頭上限時丟石 | — | `src/components/game/__tests__/RightSidebar.discard.test.tsx` | 請求進行中鎖住，連點只送出一次；伺服器回覆後解鎖 | 已驗 |
+| 超過石頭上限時丟石 | — | `src/components/game/__tests__/RightSidebar.discard.test.tsx` | 伺服器接受後畫面上的石頭數沒變，按鈕仍解鎖 | 已驗 |
+| 超過石頭上限時丟石 | — | `src/components/game/__tests__/RightSidebar.discard.test.tsx` | 伺服器拒絕時解鎖，可以再試 | 已驗 |
+| 超過石頭上限時丟石 | — | `src/components/game/__tests__/RightSidebar.discard.test.tsx` | 請求丟錯時解鎖，可以再試 | 已驗 |
+| 超過石頭上限時丟石 | — | `src/components/game/__tests__/RightSidebar.discard.test.tsx` | 石頭降到上限內時按鈕消失 | 已驗 |
+| 超過石頭上限時丟石 | DISCARD-1 | `tests/server/table.ui.ts` | DISCARD-1 丟石：伺服器先推送新的石頭數再回覆結果，按鈕解鎖時畫面已是新的石頭數 | 已驗 |
 | 桌機與手機走完整流程 | TOUR-desktop | `tests/server/tour.ui.ts` | TOUR-desktop 1440px 全流程截圖與點擊目標量測 | 已驗 |
 | 桌機與手機走完整流程 | TOUR-mobile | `tests/server/tour.ui.ts` | TOUR-mobile 390px 全流程截圖與點擊目標量測 | 已驗 |
 
-- 重連只測重新整理頁面，未測網路中斷。
+- 重連只測重新整理頁面，未在畫面測試中測網路中斷；斷線處理由 `db-remote.test.ts` 以假 WebSocket 驗。
+- 畫面測試丟石前先等畫面石頭數等於資料庫（`tests/server/ui-helpers.ts` 的 `discardExcess`）。
 - UI-7 與 EXP-1 打法固定（每回合賣一張、收一張），不涵蓋各牌效果的選擇。
 - 手機上手牌面板展開時佔畫面大半，可縮小；場上區域在面板內捲動。
 - UI-2 與 UI-5 的捕捉牌由測試指定，以便固定賣牌與召喚的內容。
