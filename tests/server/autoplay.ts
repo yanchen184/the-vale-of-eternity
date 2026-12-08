@@ -77,27 +77,43 @@ function planSummon(game: GameRoom, playerId: string, id: string, hand: string[]
   return { freeSummon: free?.choice, effectChoices: summonChoices(game, playerId, lastId, lastZones) }
 }
 
-/** 一位玩家的行動階段，回傳召喚張數。 */
-export async function playAction(gameId: string, playerId: string, round: number): Promise<number> {
-  const drawn = (await readPlayer(gameId, playerId)).currentDrawnCards ?? []
-  if (drawn[0]) await service.sellCurrentDrawnCard(gameId, playerId, drawn[0])
-  discarded += await discardExcessStones(gameId, playerId)
-  if (drawn[1]) await service.moveCurrentDrawnCardToHand(gameId, playerId, drawn[1])
+/** 自動玩家每個決策點的選擇；每回合召喚的候選都是付得起、效果也能完成的手牌。 */
+export interface BotPolicy {
+  /** 抽到的牌中要賣掉的那張，其餘收進手牌 */
+  sell(drawn: readonly string[]): string | undefined
+  /** 從候選（依費用由低到高）選一張召喚；回傳 undefined 表示本回合不再召喚 */
+  summon(candidates: readonly string[]): string | undefined
+}
 
-  let tamed = 0
+/** 預設打法：賣第一張、收第二張，召喚最便宜的牌。 */
+export const CHEAPEST_FIRST: BotPolicy = {
+  sell: drawn => drawn[0],
+  summon: candidates => candidates[0],
+}
+
+/** 一位玩家的行動階段，回傳召喚的牌。 */
+export async function playAction(gameId: string, playerId: string, round: number, policy: BotPolicy = CHEAPEST_FIRST): Promise<string[]> {
+  const drawn = (await readPlayer(gameId, playerId)).currentDrawnCards ?? []
+  const sold = policy.sell(drawn)
+  if (sold) await service.sellCurrentDrawnCard(gameId, playerId, sold)
+  discarded += await discardExcessStones(gameId, playerId)
+  for (const id of drawn.filter(id => id !== sold)) await service.moveCurrentDrawnCardToHand(gameId, playerId, id)
+
+  const tamed: string[] = []
   for (;;) {
     const player = await readPlayer(gameId, playerId)
     if ((player.field?.length ?? 0) >= round) break
     const game = await readGame(gameId)
     const hand = player.hand ?? []
     const planFor = (id: string) => planSummon(game, playerId, id, hand, player.field ?? [], round)
-    const affordable = [...hand]
+    const candidates = [...hand]
       .sort((a, b) => costOf(a) - costOf(b))
-      .find(id => selectStonePayment(player.stones, costOf(id)) !== null && planFor(id) !== null)
-    if (!affordable) break
-    const plan = planFor(affordable)!
-    await service.tameCard(gameId, playerId, affordable, plan.freeSummon, plan.effectChoices)
-    tamed++
+      .filter(id => selectStonePayment(player.stones, costOf(id)) !== null && planFor(id) !== null)
+    const pick = policy.summon(candidates)
+    if (!pick) break
+    const plan = planFor(pick)!
+    await service.tameCard(gameId, playerId, pick, plan.freeSummon, plan.effectChoices)
+    tamed.push(pick)
     discarded += await discardExcessStones(gameId, playerId)
   }
   await service.passTurn(gameId, playerId)
@@ -115,7 +131,12 @@ export interface RoundLog {
 }
 
 /** 從選牌打到遊戲結束，每回合前後檢查牌數守恆，回傳每回合的紀錄與結束時的房間。 */
-export async function playToEnd(gameId: string, maxRounds = 10): Promise<{ game: GameRoom; log: RoundLog[] }> {
+export async function playToEnd(
+  gameId: string,
+  maxRounds = 10,
+  policyOf: (playerId: string) => BotPolicy = () => CHEAPEST_FIRST,
+  onTame: (playerId: string, instanceIds: string[]) => void = () => {}
+): Promise<{ game: GameRoom; log: RoundLog[] }> {
   const log: RoundLog[] = []
   let game = await readGame(gameId)
   while (game.status !== 'ENDED') {
@@ -130,7 +151,10 @@ export async function playToEnd(gameId: string, maxRounds = 10): Promise<{ game:
 
     let tamed = 0
     while (game.status === 'ACTION') {
-      tamed += await playAction(gameId, game.playerIds[game.currentPlayerIndex], round)
+      const playerId = game.playerIds[game.currentPlayerIndex]
+      const summoned = await playAction(gameId, playerId, round, policyOf(playerId))
+      onTame(playerId, summoned)
+      tamed += summoned.length
       game = await readGame(gameId)
     }
     await playResolution(gameId)
