@@ -97,12 +97,22 @@
 
 ### Requirement: 資料連線
 
-前端 SHALL 只經 WebSocket `/api/ws` 讀取房間與送出動作，單人模式也一樣；所有資料存在對局伺服器的 Durable Object。
+前端 SHALL 只經 WebSocket `/api/ws` 讀取房間與送出動作，單人模式也一樣；所有資料存在對局伺服器的 Durable Object。動作完成後，伺服器 SHALL 先推送訂閱的新值，再回覆該動作的 `result`（`worker/game-room.ts:100-101`）。連線斷開、被換掉或在登入完成前被關閉時，進行中的連線與請求 SHALL 以「連線中斷」失敗（`src/lib/db-remote.ts:41`）。
 
 #### Scenario: 單人開局
 
 - **WHEN** 已登入大廳的玩家從首頁進入單人遊戲
 - **THEN** 透過對局伺服器建立一人房間並進入選牌
+
+#### Scenario: 新值先於結果（DISCARD-1）
+
+- **WHEN** 玩家超過石頭上限時丟回一顆石頭
+- **THEN** 新的石頭數先於該動作的 `result` 到達畫面
+
+#### Scenario: 斷線時進行中的請求失敗
+
+- **WHEN** 動作送出後連線斷開，或連線在登入完成前被關閉
+- **THEN** 該動作或連線以「連線中斷」失敗，不會永遠等待；仍有訂閱時重連並重新訂閱
 
 ## Evidence and limits
 
@@ -122,6 +132,11 @@
 | 身分與授權 | SRV-13 | `tests/server/server-actions.test.ts` | SRV-13 建房時房號不與既有房間重複 | 已驗 |
 | 身分與授權 | SRV-11 | `tests/server/server-actions.test.ts` | SRV-11 兩人同時搶最後一個座位：只有一人加入 | 已驗 |
 | 資料連線 | UI-1 | `tests/server/current-state.ui.ts` | UI-1 單人：從首頁進入，建立一人房間並進入選牌 | 已驗 |
+| 資料連線 | DISCARD-1 | `tests/server/table.ui.ts` | DISCARD-1 丟石：伺服器先推送新的石頭數再回覆結果，按鈕解鎖時畫面已是新的石頭數 | 已驗 |
+| 資料連線 | — | `src/lib/__tests__/db-remote.test.ts` | 送出後斷線：進行中的動作以連線中斷失敗 | 已驗 |
+| 資料連線 | — | `src/lib/__tests__/db-remote.test.ts` | 登入完成前關閉連線：等待中的連線以連線中斷失敗 | 已驗 |
+| 資料連線 | — | `src/lib/__tests__/db-remote.test.ts` | 取票證期間連線被關閉：放棄這次連線、不開 socket | 已驗 |
+| 資料連線 | — | `src/lib/__tests__/db-remote.test.ts` | 斷線後重連並重新訂閱，之後的動作正常完成 | 已驗 |
 
 - 對局伺服器測試（`tests/server/*.test.ts`）在同一個行程以 `MemoryBackend` 執行 `GameServer`，不經 WebSocket；WebSocket、驗票與 Durable Object 由畫面測試（`wrangler dev`）涵蓋。
 - 所有動作在 `GameServer` 依序執行，一次一個。
