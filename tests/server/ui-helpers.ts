@@ -5,6 +5,7 @@ import { expect, test, type APIRequestContext, type Browser, type Page } from '@
 import { getCardById as getBaseCardById } from '@/data/cards/base-cards'
 import { CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, instantChoiceAvailable, type ChoiceCardLookup } from '@/lib/choice-effects'
 import { freeSummonEffect, freeSummonOptions, type InstantCheck, type SummonZones } from '@/lib/free-summon'
+import { UI_GAME_ORIGIN, UI_LOBBY_ORIGIN } from './ui-origins'
 
 export interface Viewport {
   width: number
@@ -66,7 +67,7 @@ export async function loginOnTestLobby(request: APIRequestContext, email: string
 }
 
 /** 測試大廳（tests/lobby/fakeLobby.mjs）的位置，與 tests/server/playwright.config.ts 的 webServer 一致。 */
-export const TEST_LOBBY_ORIGIN = 'http://localhost:8799'
+export const TEST_LOBBY_ORIGIN = UI_LOBBY_ORIGIN
 
 /** 以 API 註冊測試大廳帳號；回應的 session cookie 存進這個瀏覽器 context。回傳電子郵件。 */
 async function registerOnTestLobby(request: APIRequestContext, name: string): Promise<string> {
@@ -82,7 +83,7 @@ export const shot = (page: Page, name: string): Promise<Buffer> =>
   page.screenshot({ path: test.info().outputPath(`${name}.png`) })
 
 /** 測試讀取與佈置用；GET 讀取、PATCH 合併寫入，只有測試 Worker 入口（tests/server/ui-worker.ts）有這個路徑。 */
-export const roomUrl = (gameId: string): string => `http://localhost:5199/__test/db/games/${gameId}`
+export const roomUrl = (gameId: string): string => `${UI_GAME_ORIGIN}/__test/db/games/${gameId}`
 
 export const fetchRoom = async (request: APIRequestContext, gameId: string): Promise<LiveRoom> =>
   (await (await request.get(roomUrl(gameId))).json()) as LiveRoom
