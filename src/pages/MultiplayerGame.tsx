@@ -78,9 +78,9 @@ import { DLC_CARDS_BY_ID } from '@/data/dlc-cards'
 const SCORE_TRACK_LENGTH = 60
 
 const HAND_PANEL_INSET = {
-  minimized: { body: 'pb-12 lg:pb-0', main: 'lg:pb-12' },
-  standard: { body: 'pb-[380px] lg:pb-0', main: 'lg:pb-[368px]' },
-  expanded: { body: 'pb-[640px] lg:pb-0', main: 'lg:pb-[660px]' },
+  minimized: { body: 'pb-12 lg:pb-0', main: 'lg:h-[calc(100%-68px)]' },
+  standard: { body: 'pb-[380px] lg:pb-0', main: 'lg:h-[calc(100%-368px)]' },
+  expanded: { body: 'pb-[640px] lg:pb-0', main: 'lg:h-[calc(100%-660px)]' },
 } as const
 
 // ============================================
