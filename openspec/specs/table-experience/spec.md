@@ -122,7 +122,7 @@
 
 ### Requirement: 桌機對局版面對齊目標稿
 
-桌機 1440×900 行動階段 SHALL 依 `docs/pixel-match/targets/1440-playing.png` 排版：手牌面板距左右各 332 px、距底 20 px、標準高度 348 px（`src/index.css`），左右欄的玩家卡片完整顯示、不被欄底截斷；中央捲動區止於手牌面板上緣（`src/pages/MultiplayerGame.tsx` `HAND_PANEL_INSET`），面板下方不露出場上卡片；左欄玩家資訊優先，操作紀錄只佔剩餘高度（`src/components/game/LeftSidebar.tsx`）。與目標稿的字級差 SHALL ≤ 2 px、間距差 ≤ 4 px；超出的項目在 `docs/pixel-match/README.md` 差異表註明原因。
+桌機 1440×900 行動階段 SHALL 依 `docs/pixel-match/targets/1440-playing.png` 排版：手牌面板距左右各 332 px、距底 20 px、標準高度 348 px（`src/index.css`），左右欄的玩家卡片完整顯示、不被欄底截斷；中央捲動區止於手牌面板上緣（`src/pages/MultiplayerGame.tsx` `HAND_PANEL_INSET`），面板下方不露出場上卡片；左欄玩家資訊優先，操作紀錄只佔剩餘高度（`src/components/game/LeftSidebar.tsx`）。自己的玩家區不顯示手牌預覽列，自己的手牌只在「我的手牌」面板顯示；對手玩家區顯示手牌張數（`src/components/game/PlayersFieldArea.tsx`）。與目標稿的字級差 SHALL ≤ 2 px、間距差 ≤ 4 px；超出的項目在 `docs/pixel-match/README.md` 差異表註明原因。
 
 #### Scenario: 1440 行動階段（TOUR-desktop）
 
