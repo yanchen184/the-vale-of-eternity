@@ -214,15 +214,29 @@ const CARDS_LEAVING_FIELD_ON_SUMMON = ['A003', 'A004']
 const coinValue = (stones: Record<string, number> = {}): number =>
   (stones.ONE ?? 0) + 3 * (stones.THREE ?? 0) + 6 * (stones.SIX ?? 0)
 
+/** 畫面右側「石頭 N / 上限 顆」的 N。 */
+async function shownStoneCount(page: Page): Promise<number | undefined> {
+  const text = await page.getByTestId('stone-limit-status').textContent()
+  const match = text?.match(/石頭 (\d+) \//)
+  return match ? Number(match[1]) : undefined
+}
+
+const stoneCount = (stones: Record<string, number> = {}): number =>
+  Object.values(stones).reduce((sum, n) => sum + Math.max(0, n), 0)
+
 /**
- * 一顆一顆丟到不超量。丟石請求進行中按鈕區 aria-busy="true"；伺服器先推新值再回覆結果，
- * 所以 aria-busy 解除時畫面上的石頭數已是最新，此時還有按鈕才代表仍超量。
+ * 一顆一顆丟到不超量。測試以 HTTP 讀資料庫，畫面經 WebSocket 收新值，兩者到達時間不同；
+ * 所以先等丟石請求結束（aria-busy 解除）、再等畫面石頭數等於資料庫，此時還有按鈕才代表仍超量。
  */
-export async function discardExcess(page: Page): Promise<void> {
+export async function discardExcess(page: Page, request: APIRequestContext, gameId: string, playerId: string): Promise<void> {
   const discard = page.locator('[data-testid^="discard-stone-"]')
   const busy = page.getByTestId('stone-limit-status').locator('[aria-busy="true"]')
   for (;;) {
     await expect(busy).toHaveCount(0)
+    await expect.poll(async () => {
+      const stored = stoneCount((await fetchRoom(request, gameId)).players[playerId].stones)
+      return (await shownStoneCount(page)) === stored
+    }).toBe(true)
     if (!(await discard.count())) return
     await discard.first().click()
   }
@@ -266,7 +280,7 @@ export async function actionTurn(page: Page, request: APIRequestContext, gameId:
     await sell.first().click()
     await expect(sell).toHaveCount(count - 1)
   }
-  await discardExcess(page)
+  await discardExcess(page, request, gameId, playerId)
   while (await toHand.count()) {
     const count = await toHand.count()
     await toHand.first().click()
@@ -294,10 +308,10 @@ export async function actionTurn(page: Page, request: APIRequestContext, gameId:
     summoned = 1
     await closeScoreModal(page)
   }
-  await discardExcess(page)
+  await discardExcess(page, request, gameId, playerId)
   await page.getByTitle('結束你的回合').click()
   if (!(await turnChanged(request, gameId, before))) {
-    await discardExcess(page)
+    await discardExcess(page, request, gameId, playerId)
     await page.getByTitle('結束你的回合').click()
   }
   return summoned
@@ -320,10 +334,10 @@ export async function processNextResolutionCard(page: Page, request: APIRequestC
 /** 結算效果加的石頭可能在按完成時才顯示超量，此時丟掉超量再按一次。 */
 export async function resolutionTurn(page: Page, request: APIRequestContext, gameId: string, playerId: string, before: string): Promise<void> {
   for (let i = 0; i < 20 && (await processNextResolutionCard(page, request, gameId, playerId)); i++);
-  await discardExcess(page)
+  await discardExcess(page, request, gameId, playerId)
   await page.getByTestId('finish-resolution-btn').click()
   if (!(await turnChanged(request, gameId, before))) {
-    await discardExcess(page)
+    await discardExcess(page, request, gameId, playerId)
     await page.getByTestId('finish-resolution-btn').click()
   }
 }
