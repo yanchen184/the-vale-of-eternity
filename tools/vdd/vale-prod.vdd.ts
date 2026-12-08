@@ -8,7 +8,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 import { getCardById as getBaseCardById } from '@/data/cards/base-cards'
 import { CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, instantChoiceAvailable, type ChoiceCardLookup } from '@/lib/choice-effects'
 import { freeSummonEffect, freeSummonOptions, type InstantCheck, type SummonZones } from '@/lib/free-summon'
-import { artifactTurn, closeScoreModal, discardExcess, resolveChoice, turnKey, type LiveRoom } from '../../tests/server/ui-helpers'
+import { artifactTurn, closeScoreModal, discardUntilWithinLimit, resolveChoice, turnKey, type LiveRoom } from '../../tests/server/ui-helpers'
 
 const LOBBY = 'https://game.yanchen.app'
 const GAME = 'https://vale.yanchen.app/the-vale-of-eternity'
@@ -229,7 +229,7 @@ async function actionTurn(page: Page, feed: Feed, playerId: string, before: stri
     await sell.first().click()
     await expect(sell).toHaveCount(count - 1)
   }
-  await discardExcess(page)
+  await discardUntilWithinLimit(page, async () => feed.room?.players[playerId].stones)
   while (await toHand.count()) {
     const count = await toHand.count()
     await beat(page, 0.6)
@@ -260,11 +260,11 @@ async function actionTurn(page: Page, feed: Feed, playerId: string, before: stri
     await beat(page)
     await closeScoreModal(page)
   }
-  await discardExcess(page)
+  await discardUntilWithinLimit(page, async () => feed.room?.players[playerId].stones)
   await beat(page, 0.6)
   await page.getByTitle('結束你的回合').click()
   if (!(await turnChanged(feed, before))) {
-    await discardExcess(page)
+    await discardUntilWithinLimit(page, async () => feed.room?.players[playerId].stones)
     await page.getByTitle('結束你的回合').click()
   }
   return summoned
@@ -285,10 +285,10 @@ async function resolutionTurn(page: Page, feed: Feed, playerId: string, before: 
     await beat(page, 0.6)
     await closeScoreModal(page)
   }
-  await discardExcess(page)
+  await discardUntilWithinLimit(page, async () => feed.room?.players[playerId].stones)
   await page.getByTestId('finish-resolution-btn').click()
   if (!(await turnChanged(feed, before))) {
-    await discardExcess(page)
+    await discardUntilWithinLimit(page, async () => feed.room?.players[playerId].stones)
     await page.getByTestId('finish-resolution-btn').click()
   }
 }

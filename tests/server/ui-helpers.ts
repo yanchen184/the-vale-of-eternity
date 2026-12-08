@@ -225,22 +225,22 @@ const stoneCount = (stones: Record<string, number> = {}): number =>
   Object.values(stones).reduce((sum, n) => sum + Math.max(0, n), 0)
 
 /**
- * 一顆一顆丟到不超量。測試以 HTTP 讀資料庫，畫面經 WebSocket 收新值，兩者到達時間不同；
+ * 一顆一顆丟到不超量。storedStones 讀資料庫的石頭表；畫面經 WebSocket 收新值，兩者到達時間不同，
  * 所以先等丟石請求結束（aria-busy 解除）、再等畫面石頭數等於資料庫，此時還有按鈕才代表仍超量。
  */
-export async function discardExcess(page: Page, request: APIRequestContext, gameId: string, playerId: string): Promise<void> {
+export async function discardUntilWithinLimit(page: Page, storedStones: () => Promise<Record<string, number> | undefined>): Promise<void> {
   const discard = page.locator('[data-testid^="discard-stone-"]')
   const busy = page.getByTestId('stone-limit-status').locator('[aria-busy="true"]')
   for (;;) {
     await expect(busy).toHaveCount(0)
-    await expect.poll(async () => {
-      const stored = stoneCount((await fetchRoom(request, gameId)).players[playerId].stones)
-      return (await shownStoneCount(page)) === stored
-    }).toBe(true)
+    await expect.poll(async () => (await shownStoneCount(page)) === stoneCount(await storedStones())).toBe(true)
     if (!(await discard.count())) return
     await discard.first().click()
   }
 }
+
+export const discardExcess = (page: Page, request: APIRequestContext, gameId: string, playerId: string): Promise<void> =>
+  discardUntilWithinLimit(page, async () => (await fetchRoom(request, gameId)).players[playerId].stones)
 
 /** 免費召喚視窗出現時，一路選第一個選項到視窗關閉。 */
 async function resolveFreeSummon(page: Page): Promise<void> {
