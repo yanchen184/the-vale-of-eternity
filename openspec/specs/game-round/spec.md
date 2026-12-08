@@ -263,6 +263,20 @@
 - **WHEN** 處理完結算牌後同時送出兩次結束結算
 - **THEN** 只有一次成功，仍在結算階段並輪到下一位
 
+### Requirement: 自動對戰指標
+
+以固定種子自動對戰 200 局時，對局長度、座位公平、召喚多樣性與打法差距 SHALL 落在 `docs/ACCEPTANCE.md` 列的區間內。
+
+#### Scenario: 4 人同打法（SELF-1）
+
+- **WHEN** 4 人用同一種打法自動對戰 200 局
+- **THEN** 平均對局長度 7–10 回合；各座位平均分是總平均的 0.8–1.2 倍、勝率 15%–35%；至少 30 種牌被召喚過，單張不超過總召喚數的 10%
+
+#### Scenario: 強打法對隨機打法（SELF-2）
+
+- **WHEN** 2 人自動對戰 200 局，一方召喚最便宜的牌、盡快填滿場上，另一方隨機，座位輪流
+- **THEN** 強打法勝率至少 70%
+
 ## Evidence and limits
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
@@ -309,6 +323,8 @@
 | 結算與回合結束只生效一次 | CONC-5 | `tests/server/server-actions.test.ts` | SRV-10 同一張結算牌同時處理兩次：效果只套用一次 | 已驗 |
 | 結算與回合結束只生效一次 | CONC-6 | `tests/server/server-actions.test.ts` | SRV-9 同時按兩次回合結束：只結束一次 | 已驗 |
 | 結算與回合結束只生效一次 | CONC-7 | `tests/server/server-actions.test.ts` | SRV-14 結算時同時按兩次結束結算：只結束一次 | 已驗 |
+| 自動對戰指標 | SELF-1 | `tests/server/selfplay.test.ts` | SELF-1 4 人同打法：對局長度、座位公平、召喚多樣性落在區間內 | 已驗 |
+| 自動對戰指標 | SELF-2 | `tests/server/selfplay.test.ts` | SELF-2 2 人強打法對隨機打法：強打法勝率至少 70%，座位輪流 | 已驗 |
 
 - ROUND-3、ROUND-4、RES-5 直接把狀態設為結算來推進；FULL-1 至 FULL-3 從開局只透過服務方法打完一局，打法固定，不涵蓋各牌效果的選擇。FULL-1、FULL-2 的牌序可重現：開局洗牌期間以固定種子取代測試行程的 `Math.random`，棄牌洗回牌庫時改用依種子與牌內容排序的洗牌（`tests/server/seeded.ts`，由 setup 檔 `tests/server/seeded-reshuffle.ts` 替換抽牌時的洗牌）。
 - 降費套用 A002、A006 與擴充牌 DLC_F006（見 `card-effects` 規格）；免費召喚見 `card-effects` 規格。
