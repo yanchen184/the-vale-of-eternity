@@ -99,7 +99,7 @@ export const GameLayout = memo(function GameLayout({
         {/* Left Sidebar - Fixed Width */}
         {showSidebars && leftSidebar && (
           <div
-            className="flex-shrink-0 lg:overflow-hidden order-2 lg:order-none"
+            className="flex-shrink-0 lg:h-full lg:overflow-hidden order-2 lg:order-none"
             data-testid="game-layout-left-sidebar"
           >
             {leftSidebar}
@@ -117,7 +117,7 @@ export const GameLayout = memo(function GameLayout({
         {/* Right Sidebar - Fixed Width */}
         {showSidebars && rightSidebar && (
           <div
-            className="flex-shrink-0 lg:overflow-hidden order-3 lg:order-none"
+            className="flex-shrink-0 lg:h-full lg:overflow-hidden order-3 lg:order-none"
             data-testid="game-layout-right-sidebar"
           >
             {rightSidebar}
@@ -342,7 +342,7 @@ export const GameHeader = memo(function GameHeader({
         {phase !== 'WAITING' && onViewScore && (
           <button
             onClick={onViewScore}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-purple-600/80 hover:bg-purple-500/80 text-purple-100 transition-colors"
+            className="min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium bg-purple-600/80 hover:bg-purple-500/80 text-purple-100 transition-colors"
             data-testid="view-score-btn"
           >
             查看分數
@@ -353,7 +353,7 @@ export const GameHeader = memo(function GameHeader({
         {phase !== 'WAITING' && onViewAllFields && (
           <button
             onClick={onViewAllFields}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600/80 hover:bg-emerald-500/80 text-emerald-100 transition-colors"
+            className="min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600/80 hover:bg-emerald-500/80 text-emerald-100 transition-colors"
             data-testid="view-all-fields-btn"
           >
             查看怪獸區
@@ -364,7 +364,7 @@ export const GameHeader = memo(function GameHeader({
         {phase !== 'WAITING' && onViewSanctuary && (
           <button
             onClick={onViewSanctuary}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-600/80 hover:bg-amber-500/80 text-amber-100 transition-colors"
+            className="min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-600/80 hover:bg-amber-500/80 text-amber-100 transition-colors"
             data-testid="view-sanctuary-btn"
           >
             查看棲息地
@@ -374,7 +374,7 @@ export const GameHeader = memo(function GameHeader({
         {/* Leave Button */}
         <button
           onClick={onLeave}
-          className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-700/50 transition-colors"
+          className="min-h-[44px] px-3 py-1.5 rounded-lg border border-slate-600 bg-slate-800/60 text-xs font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-700 transition-colors"
           data-testid="leave-game-btn"
         >
           離開遊戲

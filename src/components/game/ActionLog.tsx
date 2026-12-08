@@ -133,8 +133,9 @@ export const ActionLog = memo(function ActionLog({
           <span className="text-sm font-bold text-slate-300">📜 操作紀錄</span>
           <button
             onClick={() => setIsMinimized(true)}
-            className="text-xs text-slate-500 hover:text-slate-300 transition-colors"
+            className="flex h-11 w-11 items-center justify-center text-xs text-slate-500 hover:text-slate-300 transition-colors"
             title="最小化"
+            aria-label="最小化操作紀錄"
           >
             ➖
           </button>
@@ -160,8 +161,9 @@ export const ActionLog = memo(function ActionLog({
         <span className="text-xs text-slate-500">({logs.length})</span>
         <button
           onClick={() => setIsMinimized(true)}
-          className="ml-auto text-xs text-slate-500 hover:text-slate-300 transition-colors"
+          className="ml-auto flex h-11 w-11 items-center justify-center text-xs text-slate-500 hover:text-slate-300 transition-colors"
           title="最小化"
+            aria-label="最小化操作紀錄"
         >
           ➖
         </button>

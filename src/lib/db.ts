@@ -4,6 +4,9 @@
  * 伺服器與測試用 db-memory.ts，瀏覽器用 db-remote.ts。
  */
 
+/** 伺服器拒絕讀取（呼叫者不是該房間成員）時的錯誤訊息。 */
+export const READ_DENIED = '沒有讀取權限'
+
 export interface QuerySpec {
   orderByChild?: string
   limitToLast?: number

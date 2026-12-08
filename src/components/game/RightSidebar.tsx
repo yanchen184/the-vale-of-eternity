@@ -5,7 +5,7 @@
  */
 console.log('[components/game/RightSidebar.tsx] v5.5.0 loaded')
 
-import { memo, useRef, useCallback, useEffect } from 'react'
+import { memo, useRef, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import type { StonePool } from '@/types/game'
 import { createEmptyStonePool } from '@/types/game'
@@ -52,8 +52,8 @@ export interface RightSidebarProps {
   phase?: 'WAITING' | 'HUNTING' | 'ACTION' | 'RESOLUTION' | 'ENDED'
   /** Callback when taking a coin from bank */
   onTakeCoin?: (coinType: StoneType) => void
-  /** Callback when returning a coin to bank */
-  onReturnCoin?: (coinType: StoneType) => void
+  /** 丟回一顆石頭到銀行；回傳 false 或拒絕代表沒丟成 */
+  onReturnCoin?: (coinType: StoneType) => void | Promise<boolean>
   /** Callback when confirming card selection (hunting phase) */
   onConfirmSelection?: () => void
   /** Callback when ending turn (action phase) */
@@ -81,6 +81,8 @@ export interface RightSidebarProps {
   // Action phase cards (v5.4.0)
   /** Number of current turn cards that haven't been processed (must be 0 to end turn) */
   unprocessedActionCards?: number
+  /** 桌機版固定在側欄底部、不隨內容捲動的區塊；手機版不顯示 */
+  footer?: ReactNode
 }
 
 // ============================================
@@ -111,6 +113,7 @@ export const RightSidebar = memo(function RightSidebar({
   currentPlayerStoneLimit = 4,
   // Action phase cards (v5.4.0)
   unprocessedActionCards: _unprocessedActionCards = 0,
+  footer,
 }: RightSidebarProps) {
   void _playerName // Reserved for future use
   void _bankCoins // Bank is infinite, no need to track
@@ -184,6 +187,25 @@ export const RightSidebar = memo(function RightSidebar({
   const currentPlayerTotalCoins = countStones(currentPlayerCoins)
   const canTakeMoreCoins = currentPlayerTotalCoins < currentPlayerStoneLimit
   const excessCoins = Math.max(0, currentPlayerTotalCoins - currentPlayerStoneLimit)
+  // 送出丟石時記下當下總數；新的石頭數到達前鎖住按鈕，避免連點多丟或點到正在重畫的按鈕
+  const [returningFrom, setReturningFrom] = useState<number | null>(null)
+  const returningStone = returningFrom === currentPlayerTotalCoins
+  // 新的石頭數一到就解鎖；不清掉的話，之後回合石頭數又回到同一個值時按鈕會一直鎖著
+  useEffect(() => {
+    if (returningFrom !== null && returningFrom !== currentPlayerTotalCoins) setReturningFrom(null)
+  }, [returningFrom, currentPlayerTotalCoins])
+
+  const discardStone = useCallback(
+    (type: StoneType) => {
+      if (!onReturnCoin || returningStone) return
+      setReturningFrom(currentPlayerTotalCoins)
+      Promise.resolve(onReturnCoin(type)).then(
+        ok => ok === false && setReturningFrom(null),
+        () => setReturningFrom(null)
+      )
+    },
+    [onReturnCoin, returningStone, currentPlayerTotalCoins]
+  )
 
   // 處理從銀行拿取金幣 - 直接執行邏輯，動畫由 useEffect 自動觸發
   const handleTakeCoinFromBank = useCallback(
@@ -228,7 +250,7 @@ export const RightSidebar = memo(function RightSidebar({
   return (
     <aside
       className={cn(
-        'w-full lg:w-80 flex-shrink-0',
+        'w-full lg:w-80 lg:h-full flex-shrink-0',
         // Background with gradient
         'bg-gradient-to-b from-amber-900/10 via-slate-900/40 to-slate-900/20',
         // Glass effect
@@ -269,15 +291,16 @@ export const RightSidebar = memo(function RightSidebar({
             ? `石頭 ${currentPlayerTotalCoins} / ${currentPlayerStoneLimit} 顆，請先丟回 ${excessCoins} 顆`
             : `石頭 ${currentPlayerTotalCoins} / ${currentPlayerStoneLimit} 顆`}
           {excessCoins > 0 && onReturnCoin && (
-            <div className="mt-1 flex flex-wrap justify-center gap-1">
+            <div className="mt-1 flex flex-wrap justify-center gap-1" aria-busy={returningStone}>
               {Object.values(StoneType)
                 .filter(type => (currentPlayerCoins?.[type] ?? 0) > 0)
                 .map(type => (
                   <button
                     key={type}
                     type="button"
-                    onClick={() => onReturnCoin(type)}
-                    className="px-2 py-0.5 rounded bg-red-700 hover:bg-red-600 text-white"
+                    onClick={() => discardStone(type)}
+                    disabled={returningStone}
+                    className="min-h-[44px] min-w-[44px] px-3 rounded-lg bg-red-700 hover:bg-red-600 active:scale-95 text-white transition disabled:opacity-60 disabled:cursor-wait"
                     data-testid={`discard-stone-${type}`}
                   >
                     丟 {STONE_LABELS[type]}（{currentPlayerCoins?.[type]}）
@@ -321,6 +344,7 @@ export const RightSidebar = memo(function RightSidebar({
 
       </div>
 
+      {footer && <div className="hidden flex-shrink-0 border-t border-amber-500/20 p-3 lg:block">{footer}</div>}
     </aside>
   )
 })

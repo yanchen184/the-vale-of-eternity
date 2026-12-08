@@ -5,7 +5,7 @@
  */
 console.log('[components/game/LeftSidebar.tsx] v1.10.0 loaded')
 
-import { memo, useMemo, useState, useCallback } from 'react'
+import { memo, useMemo, useState, useCallback, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { GlassCard } from '@/components/ui/GlassCard'
 import { PlayerMarker } from './PlayerMarker'
@@ -58,6 +58,8 @@ export interface LeftSidebarProps {
   allArtifactSelections?: Record<string, Record<number, string>>
   /** Additional CSS classes */
   className?: string
+  /** 桌機版固定在側欄底部、不隨內容捲動的區塊；手機版不顯示 */
+  footer?: ReactNode
 }
 
 // ============================================
@@ -421,6 +423,7 @@ export const LeftSidebar = memo(function LeftSidebar({
   currentRound = 1,
   mySelectedArtifacts = [],
   className,
+  footer,
 }: LeftSidebarProps) {
   // State for artifact preview modal
   const [showArtifactModal, setShowArtifactModal] = useState(false)
@@ -451,7 +454,7 @@ export const LeftSidebar = memo(function LeftSidebar({
   return (
     <aside
       className={cn(
-        'w-full lg:w-80 flex-shrink-0',
+        'w-full lg:w-80 lg:h-full flex-shrink-0',
         // Background with gradient
         'bg-gradient-to-b from-purple-900/20 via-slate-900/40 to-slate-900/20',
         // Glass effect
@@ -538,6 +541,8 @@ export const LeftSidebar = memo(function LeftSidebar({
           </span>
         </div>
       </div>
+
+      {footer && <div className="hidden max-h-[45vh] flex-shrink-0 overflow-y-auto border-t border-slate-700/50 p-3 lg:block">{footer}</div>}
 
       {/* Artifact Preview Modal */}
       {selectedArtifactId && (

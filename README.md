@@ -1,73 +1,41 @@
-# React + TypeScript + Vite
+# 永恆山谷
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+2–4 人線上卡牌遊戲：狩獵、行動、結算三個階段，10 回合內召喚怪獸拿分。從遊戲王大廳登入，對局在 Cloudflare Durable Object 上跑。
 
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```
+game.yanchen.app 大廳 → vale.yanchen.app/the-vale-of-eternity/ → WebSocket /api/ws → GameRoom（驗大廳票證、執行動作、推送狀態）
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+![行動階段（1440×900）](docs/images/desktop-action.png)
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+| 手機 390×844 | 遊戲結束 |
+|---|---|
+| ![手機行動階段](docs/images/mobile-action.png) | ![遊戲結束](docs/images/desktop-game-over.png) |
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+## 本機開發
+
+1. `npm ci`
+2. `npm run dev`（前端）
+3. 測試：
+
+| 指令 | 內容 |
+|---|---|
+| `npx vitest run` | 單元測試，含 L1 不變量、L3 規則矩陣 |
+| `npm run test:server` | 伺服器規則測試與 L4 自動對戰（200 局） |
+| `npx playwright test -c tests/server/playwright.config.ts` | UI 測試，含 1440 與 390 兩種視窗的走訪 |
+
+## 東西放哪
+
+| 位置 | 內容 |
+|---|---|
+| `worker/` | Worker、Durable Object `GameRoom`、大廳票證驗證 |
+| `src/pages/MultiplayerGame.tsx` | 對局畫面 |
+| `src/lib/card-scoring.ts` | 卡牌效果結算 |
+| `src/data/cards/base-cards.ts` | 基礎牌庫 70 張 |
+| `openspec/specs/` | 規格 |
+| `docs/ACCEPTANCE.md` | 驗收清單、與牌面的差異、L4 指標區間 |
+| `docs/lobby-sso.md` | 大廳登入串接 |
+
+## 部署
+
+推上 `master` 後，`.github/workflows/deploy.yml` 會跑 `npm run deploy`，部署完用 curl 檢查網站與 `/api/ws`。

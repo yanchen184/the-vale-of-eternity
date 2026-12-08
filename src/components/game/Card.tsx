@@ -120,33 +120,33 @@ export interface CardProps {
 interface CardImageProps {
   cardId: string
   cardName: string
-  onError: () => void
-  hasError: boolean
 }
 
-const CardImage = memo(function CardImage({
-  cardId,
-  cardName,
-  onError,
-  hasError,
-}: CardImageProps) {
+/** 載入失敗先重試一次；仍失敗才改顯示牌名。失敗狀態跟著圖片網址走，換牌就重新載入。 */
+export const CardImage = memo(function CardImage({ cardId, cardName }: CardImageProps) {
   const imagePath = getCardImagePath(cardId)
+  const [failure, setFailure] = useState<{ src: string; attempts: number }>({ src: imagePath, attempts: 0 })
+  const attempts = failure.src === imagePath ? failure.attempts : 0
 
-  if (hasError) {
+  if (attempts >= 2) {
     return (
-      <div className="absolute inset-0 flex items-center justify-center bg-slate-700/50">
-        <span className="text-slate-400 text-xs">No Image</span>
+      <div
+        className="absolute inset-0 flex items-center justify-center bg-slate-700/60 p-1 text-center"
+        data-testid="card-image-fallback"
+      >
+        <span className="text-slate-200 text-xs font-semibold leading-tight">{cardName}</span>
       </div>
     )
   }
 
   return (
     <img
-      src={imagePath}
+      key={attempts}
+      src={attempts === 0 ? imagePath : `${imagePath}?retry=1`}
       alt={cardName}
       className="absolute inset-0 w-full h-full object-cover"
-      onError={onError}
-      loading="lazy"
+      decoding="async"
+      onError={() => setFailure({ src: imagePath, attempts: attempts + 1 })}
     />
   )
 })
@@ -323,7 +323,6 @@ export const Card = memo(function Card({
   hasPendingResolution = false,
   className = '',
 }: CardProps) {
-  const [imageError, setImageError] = useState(false)
   const [scrollOffset, setScrollOffset] = useState(0)
   const [isHovered, setIsHovered] = useState(false)
   const [showFullCard, setShowFullCard] = useState(false)
@@ -334,9 +333,6 @@ export const Card = memo(function Card({
     return getImplementationStatusDisplay(card)
   }, [card, showImplementationStatus])
 
-  const handleImageError = useCallback(() => {
-    setImageError(true)
-  }, [])
 
   const handleClick = useCallback(() => {
     // 如果有外部 onClick,優先執行
@@ -426,8 +422,6 @@ export const Card = memo(function Card({
             <CardImage
               cardId={card.cardId}
               cardName={card.name}
-              onError={handleImageError}
-              hasError={imageError}
             />
           </div>
 
@@ -507,8 +501,6 @@ export const Card = memo(function Card({
                 <CardImage
                   cardId={card.cardId}
                   cardName={card.name}
-                  onError={handleImageError}
-                  hasError={imageError}
                 />
               </div>
 
@@ -580,8 +572,6 @@ export const Card = memo(function Card({
         <CardImage
           cardId={card.cardId}
           cardName={card.name}
-          onError={handleImageError}
-          hasError={imageError}
         />
       </div>
 
@@ -706,8 +696,6 @@ export const Card = memo(function Card({
               <CardImage
                 cardId={card.cardId}
                 cardName={card.name}
-                onError={handleImageError}
-                hasError={imageError}
               />
             </div>
 
