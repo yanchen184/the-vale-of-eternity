@@ -89,15 +89,18 @@ export class GameRoom extends DurableObject<Env> {
     const id = message.id
 
     switch (message.type) {
-      case 'action':
+      case 'action': {
+        let reply: { ok: true; value: unknown } | { ok: false; error: string }
         try {
-          const value = await this.server.runAction(account, { method: message.method, args: message.args })
-          this.send(socket, { type: 'result', id, ok: true, value })
+          reply = { ok: true, value: await this.server.runAction(account, { method: message.method, args: message.args }) }
         } catch (error) {
-          this.send(socket, { type: 'result', id, ok: false, error: errorMessage(error) })
+          reply = { ok: false, error: errorMessage(error) }
         }
+        // 先推送訂閱的新值再回覆結果：用戶端收到結果時，畫面上的資料已包含這次動作
         this.broadcast()
+        this.send(socket, { type: 'result', id, ...reply })
         return
+      }
       case 'get':
         try {
           this.send(socket, { type: 'result', id, ok: true, value: this.server.read(account, message.path, message.query) })

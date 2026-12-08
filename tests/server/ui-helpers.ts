@@ -214,14 +214,17 @@ const CARDS_LEAVING_FIELD_ON_SUMMON = ['A003', 'A004']
 const coinValue = (stones: Record<string, number> = {}): number =>
   (stones.ONE ?? 0) + 3 * (stones.THREE ?? 0) + 6 * (stones.SIX ?? 0)
 
-/** 一顆一顆丟到不超量；每次等石頭數更新、按鈕解鎖再丟下一顆。 */
+/**
+ * 一顆一顆丟到不超量。丟石請求進行中按鈕區 aria-busy="true"；伺服器先推新值再回覆結果，
+ * 所以 aria-busy 解除時畫面上的石頭數已是最新，此時還有按鈕才代表仍超量。
+ */
 export async function discardExcess(page: Page): Promise<void> {
   const discard = page.locator('[data-testid^="discard-stone-"]')
-  const status = page.getByTestId('stone-limit-status')
-  while (await discard.count()) {
-    const before = await status.textContent()
+  const busy = page.getByTestId('stone-limit-status').locator('[aria-busy="true"]')
+  for (;;) {
+    await expect(busy).toHaveCount(0)
+    if (!(await discard.count())) return
     await discard.first().click()
-    await expect(status).not.toHaveText(before ?? '')
   }
 }
 
