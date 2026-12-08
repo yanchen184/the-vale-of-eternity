@@ -49,7 +49,7 @@ export async function openPlayer(browser: Browser, { viewport, lobbyName }: Play
   return page
 }
 
-const TEST_LOBBY_PASSWORD = 'vale-ui-test'
+const TEST_LOBBY_PASSWORD = process.env.LOBBY_TEST_PASSWORD ?? `Test-${randomUUID()}`
 const lobbyEmails = new WeakMap<Page, string>()
 
 /** openPlayer 註冊的測試大廳帳號電子郵件；換一個瀏覽器登入同一帳號時用。 */
