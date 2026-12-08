@@ -102,7 +102,7 @@ test('CHOICE-UI-2 結算 E003：返回會回到結算確認；選對手後奪 1 
   })
 
   for (const playerId of [actorId, otherId]) {
-    await discardExcess(byId[playerId])
+    await discardExcess(byId[playerId], pages[0].request, gameId, playerId)
     await byId[playerId].getByTitle('結束你的回合').click()
     await expect.poll(async () => {
       const now = await fetchRoom(pages[0].request, gameId)

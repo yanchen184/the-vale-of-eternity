@@ -1,6 +1,6 @@
 /** 多人桌面、重新整理後接續、擴充版完整局的真實畫面流程。對局伺服器為本機 wrangler dev。 */
 import { expect, test, type Page } from '@playwright/test'
-import { expectFinalStandings, fetchRoom, gameIdOf, playStep, shot, startGame, type LiveRoom } from './ui-helpers'
+import { expectFinalStandings, fetchRoom, gameIdOf, playStep, roomUrl, shot, startGame, type LiveRoom } from './ui-helpers'
 
 async function playersById(pages: Page[]): Promise<{ gameId: string; byId: Record<string, Page>; room: LiveRoom }> {
   const gameId = gameIdOf(pages[0])
@@ -58,6 +58,54 @@ for (const players of [3, 4]) {
     await Promise.all(pages.map(page => page.context().close()))
   })
 }
+
+interface Frame { type?: string; id?: string; ok?: boolean; value?: unknown }
+
+/** 訂閱推送的值裡這位玩家的 1 點石數（訂閱路徑可能是整局、全部玩家或單一玩家）。 */
+function onesIn(value: unknown, playerId: string): number | undefined {
+  const node = value as { players?: Record<string, { stones?: { ONE?: number } }>; stones?: { ONE?: number } } & Record<string, { stones?: { ONE?: number } }>
+  return (node?.players?.[playerId] ?? node?.[playerId] ?? node)?.stones?.ONE
+}
+
+test('DISCARD-1 丟石：伺服器先推送新的石頭數再回覆結果，按鈕解鎖時畫面已是新的石頭數', async ({ browser }) => {
+  test.setTimeout(300_000)
+  const pages = await startGame(browser)
+  const { gameId, byId } = await playersById(pages)
+  for (let step = 0; step < 20 && (await fetchRoom(pages[0].request, gameId)).status !== 'ACTION'; step++) {
+    await playStep(byId, pages[0].request, gameId)
+  }
+  const room = await fetchRoom(pages[0].request, gameId)
+  expect(room.status).toBe('ACTION')
+  const actorId = room.playerIds[room.currentPlayerIndex]
+  const actor = byId[actorId]
+  const stones = { ...(room.players[actorId].stones as Record<string, number>), ONE: 7 }
+  expect((await actor.request.patch(roomUrl(gameId), { data: { [`players/${actorId}/stones`]: stones } })).ok()).toBe(true)
+
+  const frames: Frame[] = []
+  actor.on('websocket', ws => ws.on('framereceived', ({ payload }) => frames.push(JSON.parse(String(payload)) as Frame)))
+  await actor.reload()
+  const button = actor.getByTestId('discard-stone-ONE')
+  await expect(button).toBeEnabled()
+  const status = actor.getByTestId('stone-limit-status')
+  const busy = status.locator('[aria-busy="true"]')
+
+  for (const expected of [6, 5]) {
+    const start = frames.length
+    await button.click()
+    await expect(busy).toHaveCount(0)
+    // 解鎖的那一刻畫面就是新的石頭數，不必再等下一次推送
+    await expect(button).toContainText(`（${expected}）`, { timeout: 1 })
+    const after = frames.slice(start)
+    const result = after.findIndex(f => f.type === 'result' && f.ok === true)
+    const value = after.findIndex(f => f.type === 'value' && onesIn(f.value, actorId) === expected)
+    expect(result).toBeGreaterThanOrEqual(0)
+    expect(value).toBeGreaterThanOrEqual(0)
+    expect(value).toBeLessThan(result)
+  }
+  await shot(actor, 'discard-after')
+  expect(((await fetchRoom(actor.request, gameId)).players[actorId].stones as Record<string, number>).ONE).toBe(5)
+  await Promise.all(pages.map(page => page.context().close()))
+})
 
 test('RECONNECT-1 行動階段重新整理頁面，手牌、場上、石頭與輪次照資料庫還原，並能繼續打完回合', async ({ browser }) => {
   test.setTimeout(300_000)

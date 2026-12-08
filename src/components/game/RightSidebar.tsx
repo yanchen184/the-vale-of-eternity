@@ -187,24 +187,18 @@ export const RightSidebar = memo(function RightSidebar({
   const currentPlayerTotalCoins = countStones(currentPlayerCoins)
   const canTakeMoreCoins = currentPlayerTotalCoins < currentPlayerStoneLimit
   const excessCoins = Math.max(0, currentPlayerTotalCoins - currentPlayerStoneLimit)
-  // 送出丟石時記下當下總數；新的石頭數到達前鎖住按鈕，避免連點多丟或點到正在重畫的按鈕
-  const [returningFrom, setReturningFrom] = useState<number | null>(null)
-  const returningStone = returningFrom === currentPlayerTotalCoins
-  // 新的石頭數一到就解鎖；不清掉的話，之後回合石頭數又回到同一個值時按鈕會一直鎖著
-  useEffect(() => {
-    if (returningFrom !== null && returningFrom !== currentPlayerTotalCoins) setReturningFrom(null)
-  }, [returningFrom, currentPlayerTotalCoins])
+  // 丟石請求送出到伺服器回覆前鎖住按鈕，避免連點多丟；伺服器另外檢查是否仍超過上限
+  const [returningStone, setReturningStone] = useState(false)
 
   const discardStone = useCallback(
     (type: StoneType) => {
       if (!onReturnCoin || returningStone) return
-      setReturningFrom(currentPlayerTotalCoins)
-      Promise.resolve(onReturnCoin(type)).then(
-        ok => ok === false && setReturningFrom(null),
-        () => setReturningFrom(null)
-      )
+      setReturningStone(true)
+      Promise.resolve(onReturnCoin(type))
+        .catch(() => false)
+        .finally(() => setReturningStone(false))
     },
-    [onReturnCoin, returningStone, currentPlayerTotalCoins]
+    [onReturnCoin, returningStone]
   )
 
   // 處理從銀行拿取金幣 - 直接執行邏輯，動畫由 useEffect 自動觸發

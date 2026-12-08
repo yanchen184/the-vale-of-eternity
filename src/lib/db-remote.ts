@@ -51,6 +51,8 @@ export class RemoteConnection {
   private backoff = 1000
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private closed = false
+  /** 每次丟棄連線就加一；開到一半的連線發現代數變了就放棄，不留下沒人管的 socket。 */
+  private generation = 0
 
   constructor(private readonly options: RemoteOptions) {}
 
@@ -148,7 +150,9 @@ export class RemoteConnection {
   }
 
   private async open(): Promise<RemotePlayer> {
+    const generation = this.generation
     const ticket = await this.options.ticket()
+    if (generation !== this.generation) throw new Error(DISCONNECTED)
     const socket = (this.options.createSocket ?? (url => new WebSocket(url)))(this.options.url)
     this.socket = socket
     return new Promise<RemotePlayer>((resolve, reject) => {
@@ -168,6 +172,11 @@ export class RemoteConnection {
           return
         }
         if (message.type === 'welcome') {
+          if (this.socket !== socket) {
+            settle(new Error(DISCONNECTED))
+            socket.close(1000, 'closed')
+            return
+          }
           this.player = message.player
           this.backoff = 1000
           settle(null, message.player)
@@ -181,8 +190,8 @@ export class RemoteConnection {
         this.handle(message)
       })
       socket.addEventListener('close', () => {
-        if (this.socket !== socket) return
         settle(new Error(DISCONNECTED))
+        if (this.socket !== socket) return
         this.dropConnection()
         this.scheduleReconnect()
       })
@@ -204,6 +213,7 @@ export class RemoteConnection {
   }
 
   private dropConnection(): void {
+    this.generation += 1
     this.socket = null
     this.welcome = null
     this.player = null
