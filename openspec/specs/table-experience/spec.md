@@ -120,6 +120,15 @@
 - **WHEN** 390×844 視窗走同一組畫面
 - **THEN** 每個畫面橫向溢出為 0，沒有小於 44 px 的點擊目標
 
+### Requirement: 桌機對局版面對齊目標稿
+
+桌機 1440×900 行動階段 SHALL 依 `docs/pixel-match/targets/1440-playing.png` 排版：手牌面板距左右各 332 px、距底 20 px、標準高度 348 px（`src/index.css`），左右欄的玩家卡片完整顯示、不被欄底截斷。與目標稿的字級差 SHALL ≤ 2 px、間距差 ≤ 4 px；超出的項目在 `docs/pixel-match/README.md` 差異表註明原因。
+
+#### Scenario: 1440 行動階段（TOUR-desktop）
+
+- **WHEN** 1440×900 視窗進入行動階段
+- **THEN** 截圖 `desktop-04-action.png` 與目標稿逐區比對，差異都在容差內或已在差異表說明
+
 ### Requirement: 行動紀錄顯示中文
 
 行動紀錄 SHALL 以中文名稱顯示每一種動作代碼（`src/lib/action-log-labels.ts` 的 `ACTION_LABELS`，含召喚效果 `card_effect`）；未知代碼顯示「其他動作」，不顯示原始代碼。
@@ -155,9 +164,11 @@
 | 超過石頭上限時丟石 | DISCARD-1 | `tests/server/table.ui.ts` | DISCARD-1 丟石：伺服器先推送新的石頭數再回覆結果，按鈕解鎖時畫面已是新的石頭數 | 已驗 |
 | 桌機與手機走完整流程 | TOUR-desktop | `tests/server/tour.ui.ts` | TOUR-desktop 1440px 全流程截圖與點擊目標量測 | 已驗 |
 | 桌機與手機走完整流程 | TOUR-mobile | `tests/server/tour.ui.ts` | TOUR-mobile 390px 全流程截圖與點擊目標量測 | 已驗 |
+| 桌機對局版面對齊目標稿 | TOUR-desktop | `tests/server/tour.ui.ts` | TOUR-desktop 1440px 全流程截圖與點擊目標量測 | 已驗 |
 
 - 重連只測重新整理頁面，未在畫面測試中測網路中斷；斷線處理由 `db-remote.test.ts` 以假 WebSocket 驗。
 - 畫面測試丟石前先等畫面石頭數等於資料庫（`tests/server/ui-helpers.ts` 的 `discardExcess`）。
 - UI-7 與 EXP-1 打法固定（每回合賣一張、收一張），不涵蓋各牌效果的選擇。
 - 手機上手牌面板展開時佔畫面大半，可縮小；場上區域在面板內捲動。
 - UI-2 與 UI-5 的捕捉牌由測試指定，以便固定賣牌與召喚的內容。
+- 桌機對局版面的比對是人工逐區量測截圖，測試只產出截圖，不自動斷言像素值；其餘 5 張目標稿（手機與其他階段）尚未交付。
