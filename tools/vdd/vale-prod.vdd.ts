@@ -135,6 +135,10 @@ async function openPlayer(browser: Browser, key: 'a' | 'b', feed: Feed): Promise
   })
   page.on('pageerror', err => appendFileSync(`${OUT}/console-${key}.log`, `${Date.now() - filmStart} pageerror ${mask(err.message)}
 `))
+  page.on('response', res => {
+    if (res.status() >= 400) appendFileSync(`${OUT}/console-${key}.log`, `${Date.now() - filmStart} http ${res.status()} ${mask(res.url())}
+`)
+  })
   watchRoom(page, feed)
   return { key, label: LABELS[key], page, startedAt: Date.now() }
 }

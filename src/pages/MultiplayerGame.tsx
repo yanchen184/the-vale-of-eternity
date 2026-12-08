@@ -59,6 +59,7 @@ import { type PlayerColor, PLAYER_COLORS } from '@/types/player-color'
 import { createEmptyStonePool, type StonePool } from '@/types/game'
 import { StoneType } from '@/types/cards'
 import type { FinalStanding } from '@/lib/final-ranking'
+import { loadFinalStandings } from '@/lib/final-standings-loader'
 import { stoneLimit } from '@/lib/card-rules'
 import {
   freeSummonChainEnd, freeSummonOptions, type FreeSummonCard, type FreeSummonChoice, type InstantCheck,
@@ -265,6 +266,10 @@ export function MultiplayerGame() {
   const [showAllFieldsModal, setShowAllFieldsModal] = useState(false)
   const [showSanctuaryModal, setShowSanctuaryModal] = useState(false)
   const [scores, setScores] = useState<(FinalStanding & { name: string })[]>([])
+  const [finalScoresStatus, setFinalScoresStatus] = useState<'loading' | 'ready' | 'fallback' | 'error'>('loading')
+  const [finalScoresError, setFinalScoresError] = useState<string | null>(null)
+  const gameEndHandledRef = useRef(false)
+  const playersRef = useRef<PlayerState[]>([])
   // cardScale removed - now using FixedHandPanel with自適應 sizing
   const [handViewMode, setHandViewMode] = useState<'minimized' | 'standard' | 'expanded'>('standard')
   // Resolution phase modal state (v6.13.0)
@@ -339,10 +344,6 @@ export function MultiplayerGame() {
           isComplete: data.artifactSelectionPhase?.isComplete,
         })
         setGameRoom(data)
-
-        if (data.status === 'ENDED' && !showGameOverModal) {
-          handleGameEnd()
-        }
       } else {
         setError('找不到這局遊戲')
         setTimeout(() => navigate('/multiplayer'), 2000)
@@ -394,7 +395,7 @@ export function MultiplayerGame() {
         unsubscribeRef.current()
       }
     }
-  }, [gameId, signedInUid, playerId, navigate, showGameOverModal])
+  }, [gameId, signedInUid, playerId, navigate])
 
   // Sync showScoreModal from Firebase (controlled by current turn player)
   useEffect(() => {
@@ -528,22 +529,49 @@ export function MultiplayerGame() {
     prevPhaseRef.current = currentPhase
   }, [gameRoom?.status, play])
 
-  // Handle game end
-  const handleGameEnd = useCallback(async () => {
-    if (!gameId) return
+  playersRef.current = players
 
+  // 終局名次：讀取有逾時與重試，讀不到時以本機同步的玩家資料排名，視窗一律打開
+  const loadScores = useCallback(async (announceWinner: boolean) => {
+    if (!gameId) return
+    setFinalScoresStatus('loading')
+    setFinalScoresError(null)
+    const localPlayers = playersRef.current.map((p) => ({
+      playerId: p.playerId,
+      name: p.name,
+      score: p.score ?? 0,
+      summonedCount: Array.isArray(p.field) ? p.field.length : 0,
+    }))
     try {
-      play(SoundType.GAME_END)
-      const scoreList = await multiplayerGameService.calculateFinalScores(gameId)
-      setScores(scoreList)
-      setShowGameOverModal(true)
-      if (scoreList.some((s) => s.rank === 1 && s.playerId === playerId)) {
+      const result = await loadFinalStandings(
+        () => multiplayerGameService.calculateFinalScores(gameId),
+        localPlayers
+      )
+      setScores(result.standings)
+      if (result.source === 'local') {
+        console.error('[MultiplayerGame] Final scores fell back to local data:', result.error)
+        setFinalScoresStatus('fallback')
+        setFinalScoresError(result.error)
+      } else {
+        setFinalScoresStatus('ready')
+      }
+      if (announceWinner && result.standings.some((s) => s.rank === 1 && s.playerId === playerId)) {
         setTimeout(() => play(SoundType.VICTORY), 500)
       }
     } catch (err) {
       console.error('[MultiplayerGame] Error calculating scores:', err)
+      setFinalScoresStatus('error')
+      setFinalScoresError(err instanceof Error ? err.message : String(err))
     }
   }, [gameId, play, playerId])
+
+  useEffect(() => {
+    if (gameRoom?.status !== 'ENDED' || gameEndHandledRef.current) return
+    gameEndHandledRef.current = true
+    play(SoundType.GAME_END)
+    setShowGameOverModal(true)
+    void loadScores(true)
+  }, [gameRoom?.status, loadScores, play])
 
   // Convert card data to CardInstance format
   const convertToCardInstance = useCallback(
@@ -2754,6 +2782,31 @@ export function MultiplayerGame() {
       >
         <div className="text-center py-4">
           <h3 className="text-2xl font-bold text-vale-400 mb-6">最終分數</h3>
+          {finalScoresStatus === 'loading' && (
+            <p className="text-slate-300 mb-4" data-testid="final-scores-loading">正在計算最終分數…</p>
+          )}
+          {(finalScoresStatus === 'fallback' || finalScoresStatus === 'error') && (
+            <div
+              role="alert"
+              data-testid={finalScoresStatus === 'error' ? 'final-scores-error' : 'final-scores-warning'}
+              className={cn(
+                'mb-4 p-3 rounded-lg text-sm text-left',
+                finalScoresStatus === 'error'
+                  ? 'bg-red-900/40 border border-red-500 text-red-200'
+                  : 'bg-amber-900/30 border border-amber-500 text-amber-200'
+              )}
+            >
+              <p>
+                {finalScoresStatus === 'error'
+                  ? '無法取得最終分數，請重試。'
+                  : '無法從伺服器取得最終分數，以下是本機畫面上的分數。'}
+              </p>
+              {finalScoresError && <p className="text-xs opacity-80 mt-1">原因：{finalScoresError}</p>}
+              <Button className="mt-2" size="sm" onClick={() => void loadScores(false)} data-testid="retry-final-scores-btn">
+                重新取得分數
+              </Button>
+            </div>
+          )}
           <div className="space-y-3 mb-6">
             {scores.map((player) => (
               <div

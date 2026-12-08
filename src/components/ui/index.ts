@@ -13,6 +13,6 @@ export { Toast, ToastContainer, type ToastProps, type ToastType, type ToastItem 
 
 // Fantasy-themed components
 export { MagicBackground, type MagicBackgroundProps } from './MagicBackground'
-export { GlassCard, RoomCodeCard, PlayerCard, PhaseBadge, type GlassCardProps, type GlassVariant, type GlowColor } from './GlassCard'
+export { GlassCard, RoomCodeCard, PhaseBadge, type GlassCardProps, type GlassVariant, type GlowColor } from './GlassCard'
 export { MagicButton, StartGameButton, ConfirmButton, LeaveButton, type MagicButtonProps, type MagicButtonVariant, type MagicButtonSize } from './MagicButton'
 export { GameBackground, type GameBackgroundProps } from './GameBackground'
