@@ -11,6 +11,7 @@ import { PlayerMarker } from './PlayerMarker'
 import type { ActionLogEntry } from '@/services/multiplayer-game'
 import type { PlayerColor } from '@/types/player-color'
 import { cn } from '@/lib/utils'
+import { getActionLabel } from '@/lib/action-log-labels'
 
 // ============================================
 // TYPES
@@ -32,27 +33,6 @@ export interface ActionLogProps {
 // ============================================
 
 /**
- * Get action label in Chinese
- */
-function getActionLabel(action: string): string {
-  const actionMap: Record<string, string> = {
-    draw: '抽牌',
-    sell: '賣掉',
-    tame: '召喚',
-    pass: '跳過',
-    return: '回手',
-    discard: '棄置',
-    move_to_hand: '上手',
-    move_to_sanctuary: '移至棲息地',
-    move_from_sanctuary: '從棲息地移回',
-    select_artifact: '選擇神器',
-    toggle_zone: '切換區域',
-    resolution: '結算效果',
-  }
-  return actionMap[action] || action
-}
-
-/**
  * Get action color
  */
 function getActionColor(action: string): string {
@@ -69,6 +49,7 @@ function getActionColor(action: string): string {
     select_artifact: 'text-yellow-400',
     toggle_zone: 'text-pink-400',
     resolution: 'text-orange-400',
+    card_effect: 'text-lime-400',
   }
   return colorMap[action] || 'text-slate-300'
 }

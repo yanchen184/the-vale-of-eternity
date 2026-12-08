@@ -20,7 +20,7 @@ import {
   buildFullDeck,
 } from '@/data/cards/base-cards'
 import { Element, EffectType } from '@/types/cards'
-import { getCardImagePath, hasCardImage, getCardImageCount } from '@/lib/card-images'
+import { getCardImagePath, hasCardImage, getCardImageCount, PLACEHOLDER_IMAGE } from '@/lib/card-images'
 import { ALL_DLC_CARDS } from '@/data/dlc-cards'
 
 describe('Base Cards Data', () => {
@@ -211,7 +211,7 @@ describe('Base Cards Data', () => {
 
     it('should return placeholder for invalid card ID', () => {
       const path = getCardImagePath('INVALID')
-      expect(path).toContain('placeholder')
+      expect(path).toBe(PLACEHOLDER_IMAGE)
     })
   })
 

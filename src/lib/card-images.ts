@@ -20,7 +20,11 @@ const DLC_BASE_PATH = `${import.meta.env.BASE_URL}assets/dlc`.replace(/\/+/g, '/
 /**
  * Placeholder image for missing cards
  */
-const PLACEHOLDER_IMAGE = `${BASE_PATH}/placeholder.webp`
+const PLACEHOLDER_IMAGE =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 280"><rect width="200" height="280" rx="12" fill="#334155"/></svg>'
+  )
 
 // ============================================
 // CARD ID TO IMAGE FILENAME MAPPING
@@ -238,14 +242,6 @@ export function getAllCardImages(): Record<string, string> {
  */
 export function getCardImageCount(): number {
   return Object.keys(CARD_IMAGE_MAP).length + Object.keys(DLC_CARD_IMAGE_MAP).length
-}
-
-/**
- * Get card back image path
- * @returns Path to card back image
- */
-export function getCardBackImage(): string {
-  return `${BASE_PATH}/card-back.webp`
 }
 
 // ============================================

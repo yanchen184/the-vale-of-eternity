@@ -12,9 +12,6 @@ import { cn } from '@/lib/utils'
 // CONSTANTS
 // ============================================
 
-const BASE_PATH = '/the-vale-of-eternity'
-const CARD_BACK_IMAGE = `${BASE_PATH}/assets/card-back.png`
-
 // Card dimensions in compact mode
 const CARD_WIDTH = 80 // px
 const OVERLAP_PERCENTAGE = 0.2
@@ -57,28 +54,15 @@ const CardBack = memo(function CardBack({ index, isLast }: CardBackProps) {
       <div
         className={cn(
           'rounded-lg shadow-lg transition-all duration-200',
-          'border-2 border-slate-600',
+          'border-2 border-slate-600 bg-gradient-to-br from-slate-700 to-slate-900',
           'hover:transform hover:scale-105 hover:z-50',
           isLast && 'ring-1 ring-slate-500/50'
         )}
         style={{
           width: `${CARD_WIDTH}px`,
           height: `${CARD_WIDTH * 1.4}px`, // Standard card aspect ratio
-          backgroundImage: `url(${CARD_BACK_IMAGE})`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
         }}
-      >
-        {/* Fallback gradient if image doesn't load */}
-        <div
-          className={cn(
-            'w-full h-full rounded-lg',
-            'bg-gradient-to-br from-slate-700 to-slate-900',
-            'opacity-0 transition-opacity duration-300',
-            '[&:not(:has(+img))]:opacity-100'
-          )}
-        />
-      </div>
+      />
     </div>
   )
 })
