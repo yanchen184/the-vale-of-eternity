@@ -12,6 +12,17 @@ game.yanchen.app 大廳 → vale.yanchen.app/the-vale-of-eternity/ → WebSocket
 |---|---|
 | ![手機行動階段](docs/images/mobile-action.png) | ![遊戲結束](docs/images/desktop-game-over.png) |
 
+## 影片
+
+正式站兩人連線實錄，播放頁與審片結果：https://html.yanchen.app/vale-videos/
+
+| 影片 | 長度 |
+|---|---|
+| [驗收 · 第 2 次](https://vale.yanchen.app/the-vale-of-eternity/media/vale-acceptance-take2.mp4) | 1:54 |
+| [驗收 · 第 4 次](https://vale.yanchen.app/the-vale-of-eternity/media/vale-acceptance-take4.mp4) | 1:30 |
+| [宣傳 · 第 2 次](https://vale.yanchen.app/the-vale-of-eternity/media/vale-promo-take2.mp4) | 1:00 |
+| [宣傳 · 第 4 次](https://vale.yanchen.app/the-vale-of-eternity/media/vale-promo-take4.mp4) | 1:00 |
+
 ## 本機開發
 
 1. `npm ci`
@@ -35,6 +46,8 @@ game.yanchen.app 大廳 → vale.yanchen.app/the-vale-of-eternity/ → WebSocket
 | `openspec/specs/` | 規格 |
 | `docs/ACCEPTANCE.md` | 驗收清單、與牌面的差異、L4 指標區間 |
 | `docs/lobby-sso.md` | 大廳登入串接 |
+| `tools/vdd/` | 正式站錄影腳本（Playwright，兩個大廳帳號各錄一個視角） |
+| `public/media/` | 上面四支影片，隨網站一起部署 |
 
 ## 部署
 

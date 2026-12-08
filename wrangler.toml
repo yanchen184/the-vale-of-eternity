@@ -8,7 +8,7 @@ routes = [{ pattern = "vale.yanchen.app", custom_domain = true }]
 [assets]
 directory = "./.site"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/the-vale-of-eternity/media/*"]
 
 [define]
 "import.meta.env" = '{"BASE_URL":"/","DEV":false,"PROD":true,"MODE":"production"}'
