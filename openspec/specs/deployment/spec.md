@@ -43,6 +43,20 @@
 - **WHEN** `Origin` 不是 `https://vale.yanchen.app` 的 WebSocket 升級請求
 - **THEN** 回 403
 
+### Requirement: 展示影片
+
+`public/media/` 下的 mp4 SHALL 隨網站部署到 `/the-vale-of-eternity/media/`。這個路徑先進 Worker（`wrangler.toml` 的 `run_worker_first`），由 `worker/media-range.ts` 處理 GET 與 HEAD：帶單段 `Range` 回 206 與 `Content-Range`，起點超出檔案回 416，沒帶或無法解析（含多段）回 200 整檔，所有成功回應都帶 `Accept-Ranges: bytes`。檔案不存在回 404。
+
+#### Scenario: 拖曳影片進度
+
+- **WHEN** 對 `https://vale.yanchen.app/the-vale-of-eternity/media/vale-promo-take4.mp4` 送 `Range: bytes=1000-1999`
+- **THEN** 回 206，`Content-Range: bytes 1000-1999/6378252`，內容 1000 位元組
+
+#### Scenario: 起點超出檔案
+
+- **WHEN** `Range` 起點大於等於檔案大小
+- **THEN** 回 416，`Content-Range: bytes */<檔案大小>`
+
 ## Evidence and limits
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
@@ -50,8 +64,10 @@
 | 自動部署 | — | `.github/workflows/deploy.yml` | Health check 步驟 | 每次部署執行 |
 | 網站路徑 | — | — | — | 無自動測試，依據見下 |
 | 對局伺服器 | 426、403 | `.github/workflows/deploy.yml` | Health check 步驟 | 每次部署執行 |
+| 展示影片 | 200、206、416、HEAD、非 200 原樣傳回 | `tests/server/media-range.test.ts` | 媒體檔 Range 請求（9 項） | 通過 |
 
 - Worker 設定在 `wrangler.toml`（custom domain `vale.yanchen.app`、靜態檔目錄 `.site`），路由邏輯在 `worker/index.ts`，Durable Object 在 `worker/game-room.ts`，整理靜態檔在 `scripts/stage-site.mjs`。
 - 部署需要 repo secret `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`。
 - 畫面測試以 `wrangler dev` 跑同一個 Worker 與 Durable Object（`tests/server/wrangler.ui.toml`），涵蓋 WebSocket 連線與靜態檔路由，但不涵蓋正式網域與 `ALLOWED_ORIGINS` 的正式值。
 - `npm run dev`（vite）沒有 `/api/ws`，多人與單人對局都需要對局伺服器。
+- 媒體路由：`wrangler.toml:11` 的 `run_worker_first`、`worker/index.ts:29-30` 的分支、`worker/media-range.ts` 的切片。影片由 `tools/vdd/vale-prod.vdd.ts` 錄製（帳號只從環境變數 `VDD_ACCOUNTS` 讀取）；播放頁在 html.yanchen.app 的 `vale-videos` 站，不在本 repo。
