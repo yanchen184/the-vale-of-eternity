@@ -230,18 +230,18 @@ export const GameHeader = memo(function GameHeader({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {/* Title & Room Code */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h1 className="text-lg font-bold text-slate-100 font-game hidden sm:block">
+          <h1 className="text-lg lg:text-2xl font-bold text-slate-100 font-game hidden sm:block">
             永恆之谷
           </h1>
-          <div className="flex items-center gap-1 text-xs">
+          <div className="flex items-center gap-1 text-xs lg:text-sm">
             <span className="text-slate-500">房間:</span>
             <span className="text-amber-400 font-mono font-bold tracking-wider">
               {roomCode}
             </span>
           </div>
           {phase !== 'WAITING' && (
-            <div className="flex items-center gap-1 text-xs">
-              <span className="text-slate-500">第 {round} 回合</span>
+            <div className="flex items-center gap-1 text-xs lg:text-sm">
+              <span className="text-slate-300">第 {round} 回合</span>
               {roundStartingPlayerName && (
                 <>
                   <span className="text-slate-600">|</span>
@@ -254,7 +254,7 @@ export const GameHeader = memo(function GameHeader({
 
         {/* Phase Badge */}
         <div className={cn(
-          'px-3 py-1 rounded-full text-xs font-medium',
+          'px-3 py-1 rounded-full text-xs font-medium lg:text-sm lg:font-bold',
           PHASE_COLORS[phase]
         )}>
           {PHASE_LABELS[phase]}
@@ -266,7 +266,7 @@ export const GameHeader = memo(function GameHeader({
         <div className="flex flex-wrap items-center gap-2 lg:gap-3">
           <div
             className={cn(
-              'px-4 py-1.5 rounded-lg text-sm font-medium border-2 transition-all',
+              'px-4 py-1.5 lg:px-5 lg:py-2 rounded-lg text-sm lg:text-base font-bold border-2 transition-all',
               isYourTurn
                 ? 'bg-vale-600/20 border-vale-500 text-vale-300 animate-pulse'
                 : 'bg-slate-700/50 border-slate-600 text-slate-400'
@@ -282,7 +282,7 @@ export const GameHeader = memo(function GameHeader({
               onClick={confirmSelectionDisabled ? undefined : onConfirmSelection}
               disabled={confirmSelectionDisabled}
               className={cn(
-                'px-6 py-2.5 text-sm font-black rounded-lg border-2 shadow-lg transition-all duration-200',
+                'px-6 py-2.5 text-sm lg:text-lg font-black rounded-lg border-2 shadow-lg transition-all duration-200',
                 confirmSelectionDisabled
                   ? [
                       'bg-gradient-to-br from-slate-600 to-slate-700',
@@ -315,7 +315,7 @@ export const GameHeader = memo(function GameHeader({
               onClick={onPassTurn}
               title="結束你的回合"
               className={cn(
-                'px-6 py-2.5 text-sm font-black rounded-lg border-2 shadow-lg transition-all duration-200',
+                'px-6 py-2.5 text-sm lg:text-lg font-black rounded-lg border-2 shadow-lg transition-all duration-200',
                 'bg-gradient-to-br from-red-600 to-red-700',
                 'hover:from-red-500 hover:to-red-600',
                 'active:from-red-700 active:to-red-800',
@@ -342,7 +342,7 @@ export const GameHeader = memo(function GameHeader({
         {phase !== 'WAITING' && onViewScore && (
           <button
             onClick={onViewScore}
-            className="min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium bg-purple-600/80 hover:bg-purple-500/80 text-purple-100 transition-colors"
+            className="min-h-[44px] px-3 lg:px-5 py-1.5 rounded-lg text-xs lg:text-sm font-medium lg:font-bold bg-purple-600/80 hover:bg-purple-500/80 text-purple-100 transition-colors"
             data-testid="view-score-btn"
           >
             查看分數
@@ -353,7 +353,7 @@ export const GameHeader = memo(function GameHeader({
         {phase !== 'WAITING' && onViewAllFields && (
           <button
             onClick={onViewAllFields}
-            className="min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600/80 hover:bg-emerald-500/80 text-emerald-100 transition-colors"
+            className="min-h-[44px] px-3 lg:px-5 py-1.5 rounded-lg text-xs lg:text-sm font-medium lg:font-bold bg-emerald-600/80 hover:bg-emerald-500/80 text-emerald-100 transition-colors"
             data-testid="view-all-fields-btn"
           >
             查看怪獸區
@@ -364,7 +364,7 @@ export const GameHeader = memo(function GameHeader({
         {phase !== 'WAITING' && onViewSanctuary && (
           <button
             onClick={onViewSanctuary}
-            className="min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-600/80 hover:bg-amber-500/80 text-amber-100 transition-colors"
+            className="min-h-[44px] px-3 lg:px-5 py-1.5 rounded-lg text-xs lg:text-sm font-medium lg:font-bold bg-amber-600/80 hover:bg-amber-500/80 text-amber-100 transition-colors"
             data-testid="view-sanctuary-btn"
           >
             查看棲息地
@@ -374,7 +374,7 @@ export const GameHeader = memo(function GameHeader({
         {/* Leave Button */}
         <button
           onClick={onLeave}
-          className="min-h-[44px] px-3 py-1.5 rounded-lg border border-slate-600 bg-slate-800/60 text-xs font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-700 transition-colors"
+          className="min-h-[44px] px-3 lg:px-5 py-1.5 rounded-lg border border-slate-600 bg-slate-800/60 text-xs lg:text-sm font-medium lg:font-bold text-slate-300 hover:text-slate-100 hover:bg-slate-700 transition-colors"
           data-testid="leave-game-btn"
         >
           離開遊戲

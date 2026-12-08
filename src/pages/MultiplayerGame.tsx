@@ -79,8 +79,8 @@ const SCORE_TRACK_LENGTH = 60
 
 const HAND_PANEL_INSET = {
   minimized: { body: 'pb-12 lg:pb-0', main: 'lg:pb-12' },
-  standard: { body: 'pb-[380px] lg:pb-0', main: 'lg:pb-[380px]' },
-  expanded: { body: 'pb-[640px] lg:pb-0', main: 'lg:pb-[640px]' },
+  standard: { body: 'pb-[380px] lg:pb-0', main: 'lg:pb-[368px]' },
+  expanded: { body: 'pb-[640px] lg:pb-0', main: 'lg:pb-[660px]' },
 } as const
 
 // ============================================
@@ -2312,13 +2312,13 @@ export function MultiplayerGame() {
     <button
       type="button"
       onClick={() => setShowMarketDiscardModal(true)}
-      className="flex w-full items-center justify-center gap-2 px-4 py-3 rounded-lg bg-purple-600/90 border-2 border-purple-400/50 hover:bg-purple-500 hover:border-purple-300 active:scale-95 transition-all duration-200 shadow-xl"
+      className="flex w-full lg:w-auto items-center justify-center gap-2 px-4 lg:px-6 py-3 rounded-lg bg-purple-600/90 border-2 border-purple-400/50 hover:bg-purple-500 hover:border-purple-300 active:scale-95 transition-all duration-200 shadow-xl"
       data-testid="discard-pile-button"
     >
-      <span className="text-sm font-semibold text-white">🗑️ 棄置牌堆</span>
+      <span className="text-sm lg:text-lg font-semibold lg:font-bold text-white">🗑️ 棄置牌堆</span>
       <div className="flex items-center gap-1 bg-white/20 px-2 py-1 rounded-full">
-        <span className="text-sm text-amber-300 font-bold">{discardedCards.length}</span>
-        <span className="text-xs text-white">張</span>
+        <span className="text-sm lg:text-lg text-amber-300 font-bold">{discardedCards.length}</span>
+        <span className="text-xs lg:text-base text-white">張</span>
       </div>
     </button>
   )

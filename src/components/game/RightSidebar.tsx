@@ -265,13 +265,13 @@ export const RightSidebar = memo(function RightSidebar({
     >
       {/* Header */}
       <div className="px-4 py-3 border-b border-amber-500/20 flex-shrink-0">
-        <h3 className="text-lg font-bold text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-yellow-400">
+        <h3 className="text-xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-yellow-400">
           <span>銀行 & 資源</span>
         </h3>
       </div>
 
       {/* Scrollable Content */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-4 custom-scrollbar">
+      <div className="flex-1 overflow-y-auto p-3 space-y-4 lg:space-y-2.5 custom-scrollbar">
         {/* Bank - 6 Slot System */}
         <BankArea
           ref={bankAreaRef}
@@ -282,7 +282,7 @@ export const RightSidebar = memo(function RightSidebar({
 
         <div
           className={cn(
-            'px-2 py-1 rounded text-xs text-center',
+            'px-2 py-1 rounded text-xs lg:text-base lg:font-bold text-center',
             excessCoins > 0 ? 'bg-red-900/40 text-red-300 border border-red-500/60' : 'text-slate-400'
           )}
           data-testid="stone-limit-status"
@@ -330,6 +330,7 @@ export const RightSidebar = memo(function RightSidebar({
                 playerName={player.playerName}
                 playerColor={player.playerColor}
                 playerCoins={player.playerCoins}
+                size="md"
                 isCurrentPlayer={player.playerId === currentPlayerId}
                 isPlayerTurn={player.playerId === currentPlayerId && isYourTurn}
                 onReturnCoin={
@@ -344,7 +345,7 @@ export const RightSidebar = memo(function RightSidebar({
 
       </div>
 
-      {footer && <div className="hidden flex-shrink-0 border-t border-amber-500/20 p-3 lg:block">{footer}</div>}
+      {footer && <div className="hidden flex-shrink-0 justify-end border-t border-amber-500/20 p-3 lg:flex">{footer}</div>}
     </aside>
   )
 })

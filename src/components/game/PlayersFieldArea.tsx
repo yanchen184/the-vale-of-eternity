@@ -194,7 +194,7 @@ const PlayerFieldSection = memo(function PlayerFieldSection({
         />
         <span
           className={cn(
-            'text-sm font-semibold truncate',
+            'text-sm lg:text-base font-semibold lg:font-bold truncate',
             isCurrentPlayer ? 'text-vale-400' : 'text-slate-300'
           )}
         >
@@ -226,7 +226,7 @@ const PlayerFieldSection = memo(function PlayerFieldSection({
                   <div className="flex-shrink-0 p-3 rounded-lg bg-blue-900/20 border-2 border-blue-500/40">
                     {/* Phase Label */}
                     <div className="flex items-center gap-2 mb-2">
-                      <span className="text-xs font-bold text-blue-300 uppercase tracking-wider">
+                      <span className="text-xs lg:text-base font-bold text-blue-300 uppercase tracking-wider">
                         ⚡ {getPhaseLabel()}
                       </span>
                       {player.isCurrentTurn && (
@@ -351,7 +351,7 @@ const PlayerFieldSection = memo(function PlayerFieldSection({
                 <div className="flex-1 min-w-0 p-3 rounded-lg bg-slate-800/30 border-2 border-slate-600/30">
                   {/* Field Label */}
                   <div className="flex items-center gap-2 mb-2">
-                    <span className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                    <span className="text-xs lg:text-base font-bold text-slate-300 uppercase tracking-wider">
                       🏰 場上怪獸
                     </span>
                     <span className="text-xs text-slate-400 bg-slate-700/30 px-2 py-0.5 rounded-full">

@@ -106,23 +106,21 @@ export const ActionLog = memo(function ActionLog({
     return (
       <div
         className={cn(
-          'bg-slate-900/80 backdrop-blur-sm rounded-lg border-2 border-slate-700/50 p-4',
+          'bg-slate-900/80 backdrop-blur-sm rounded-lg border-2 border-slate-700/50 px-4',
           className
         )}
+        data-testid="action-log-empty"
       >
-        <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-700/50">
-          <span className="text-sm font-bold text-slate-300">📜 操作紀錄</span>
+        <div className="flex items-center gap-2">
+          <span className="text-base font-bold text-slate-300">📜 操作紀錄</span>
           <button
             onClick={() => setIsMinimized(true)}
-            className="flex h-11 w-11 items-center justify-center text-xs text-slate-500 hover:text-slate-300 transition-colors"
+            className="ml-auto flex h-11 w-11 items-center justify-center text-xs text-slate-500 hover:text-slate-300 transition-colors"
             title="最小化"
             aria-label="最小化操作紀錄"
           >
             ➖
           </button>
-        </div>
-        <div className="text-center text-slate-600 text-sm py-4">
-          尚無操作記錄
         </div>
       </div>
     )

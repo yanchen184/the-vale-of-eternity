@@ -105,7 +105,7 @@ const MyInfoCard = memo(function MyInfoCard({
       className="sticky top-0 z-10"
       data-testid="my-info-card"
     >
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         {/* Avatar and Name */}
         <div className="flex items-center gap-3">
           <div
@@ -123,20 +123,20 @@ const MyInfoCard = memo(function MyInfoCard({
             </div>
           </div>
           <div className="flex-1 min-w-0">
-            <h4 className="font-bold text-white flex items-center gap-2 truncate">
+            <h4 className="text-xl font-bold text-white flex items-center gap-2 truncate">
               <span className="truncate">{player.name}</span>
               <span className="flex-shrink-0 text-xs px-2 py-0.5 rounded-full bg-purple-500/30 text-purple-300">
                 你
               </span>
             </h4>
             <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-400">
+              <span className="text-sm text-slate-400">
                 玩家 #{player.index + 1}
               </span>
               {player.score > 0 && (
                 <>
                   <span className="text-xs text-slate-600">•</span>
-                  <span className="text-xs font-bold text-amber-300">
+                  <span className="text-sm font-bold text-amber-300">
                     {player.score} 分
                   </span>
                 </>
@@ -158,9 +158,9 @@ const MyInfoCard = memo(function MyInfoCard({
         >
           <div className="flex items-center justify-between">
             <div className="flex-1">
-              <div className="text-xs text-slate-400 mb-1">場地上限</div>
+              <div className="text-sm text-slate-400 mb-1">場地上限</div>
               <div className="flex items-center gap-2">
-                <span className="text-sm text-cyan-300">
+                <span className="text-base text-cyan-300">
                   回合 {currentRound}
                 </span>
                 <span className="text-slate-500">+</span>
@@ -175,8 +175,8 @@ const MyInfoCard = memo(function MyInfoCard({
               </div>
             </div>
             <div className="text-right">
-              <div className="text-xs text-slate-400 mb-1">最多</div>
-              <div className="text-2xl font-bold text-emerald-400">
+              <div className="text-sm text-slate-400 mb-1">最多</div>
+              <div className="text-3xl font-bold text-emerald-400">
                 {maxFieldSize}
               </div>
             </div>
@@ -250,16 +250,16 @@ const MyInfoCard = memo(function MyInfoCard({
           <div className="space-y-0.5">
             {/* Deck Card Display */}
             <div className="relative">
-              <div className="w-full aspect-square bg-gradient-to-br from-slate-700 via-slate-800 to-slate-900 rounded-lg border-2 border-slate-600 flex flex-col items-center justify-center shadow-lg relative overflow-hidden">
+              <div className="w-full aspect-[16/15] bg-gradient-to-br from-slate-700 via-slate-800 to-slate-900 rounded-lg border-2 border-slate-600 flex flex-col items-center justify-center shadow-lg relative overflow-hidden">
                 {/* Glow effect when active */}
                 {canDrawCard && deckCount > 0 && (
                   <div className="absolute inset-0 bg-gradient-to-br from-blue-500/20 via-transparent to-blue-500/20 animate-pulse" />
                 )}
 
-                <span className="relative text-slate-300 text-3xl font-bold mb-1">?</span>
+                <span className="relative text-slate-300 text-5xl font-bold mb-1">?</span>
 
                 {canDrawCard && deckCount > 0 && (
-                  <span className="relative text-blue-400 text-xs font-bold animate-pulse">
+                  <span className="relative text-blue-400 text-lg font-bold animate-pulse">
                     點擊抽牌
                   </span>
                 )}
@@ -267,8 +267,8 @@ const MyInfoCard = memo(function MyInfoCard({
 
               {/* Count badge */}
               {deckCount > 0 && (
-                <div className="absolute -top-2 -right-2 w-8 h-8 bg-gradient-to-br from-blue-500 to-blue-600 border-2 border-slate-900 rounded-full flex items-center justify-center shadow-lg ring-2 ring-blue-300/50">
-                  <span className="text-white text-sm font-bold">{deckCount}</span>
+                <div className="absolute -top-2 -right-2 w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 border-2 border-slate-900 rounded-full flex items-center justify-center shadow-lg ring-2 ring-blue-300/50">
+                  <span className="text-white text-base font-bold">{deckCount}</span>
                 </div>
               )}
             </div>
@@ -276,7 +276,7 @@ const MyInfoCard = memo(function MyInfoCard({
             {/* Label */}
             <div className="text-center">
               <div className={cn(
-                'text-sm font-semibold',
+                'text-base font-semibold',
                 canDrawCard && deckCount > 0 ? 'text-blue-400' : 'text-slate-500'
               )}>
                 {deckCount === 0 ? '牌組已空' : '牌組'}
@@ -287,7 +287,7 @@ const MyInfoCard = memo(function MyInfoCard({
 
         {/* Turn Indicator */}
         {isCurrentTurn && (
-          <div className="text-center text-sm text-purple-300 animate-pulse">
+          <div className="text-center text-lg font-bold text-white animate-pulse">
             輪到你行動了！
           </div>
         )}
@@ -332,7 +332,7 @@ const OtherPlayerCard = memo(function OtherPlayerCard({
             size="sm"
             showGlow={isCurrentTurn}
           />
-          <span className="font-medium text-slate-200 flex-1 truncate">
+          <span className="text-lg font-medium text-slate-200 flex-1 truncate">
             {player.name}
           </span>
           {isCurrentTurn && (
@@ -343,7 +343,7 @@ const OtherPlayerCard = memo(function OtherPlayerCard({
         </div>
 
         {/* Stats Row */}
-        <div className="flex items-center gap-3 text-xs text-slate-400">
+        <div className="flex items-center gap-3 text-sm text-slate-400">
           <span className="flex items-center gap-1">
             <span className="text-amber-400">手</span> {player.handCount}
           </span>
@@ -361,13 +361,13 @@ const OtherPlayerCard = memo(function OtherPlayerCard({
         </div>
 
         {/* Coins Breakdown */}
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-2 text-sm">
           <span className="text-slate-400">幣:</span>
           <div className="flex items-center gap-1">
             <img
               src={`${import.meta.env.BASE_URL}assets/stones/stone-1.png`}
               alt="1"
-              className="w-3 h-3"
+              className="w-4 h-4"
             />
             <span className="text-amber-400">{player.stones[StoneType.ONE] || 0}</span>
           </div>
@@ -375,7 +375,7 @@ const OtherPlayerCard = memo(function OtherPlayerCard({
             <img
               src={`${import.meta.env.BASE_URL}assets/stones/stone-3.png`}
               alt="3"
-              className="w-3 h-3"
+              className="w-4 h-4"
             />
             <span className="text-amber-400">{player.stones[StoneType.THREE] || 0}</span>
           </div>
@@ -383,7 +383,7 @@ const OtherPlayerCard = memo(function OtherPlayerCard({
             <img
               src={`${import.meta.env.BASE_URL}assets/stones/stone-6.png`}
               alt="6"
-              className="w-3 h-3"
+              className="w-4 h-4"
             />
             <span className="text-amber-400">{player.stones[StoneType.SIX] || 0}</span>
           </div>
@@ -469,7 +469,7 @@ export const LeftSidebar = memo(function LeftSidebar({
     >
       {/* Header */}
       <div className="px-4 py-3 border-b border-purple-500/20 flex-shrink-0">
-        <h3 className="text-lg font-bold text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-violet-400 flex items-center gap-2">
+        <h3 className="text-xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-violet-400 flex items-center gap-2">
           <span>玩家資訊</span>
           <span className="text-xs text-slate-500 font-normal">
             ({players.length} 人)
@@ -478,7 +478,7 @@ export const LeftSidebar = memo(function LeftSidebar({
       </div>
 
       {/* Scrollable Content */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-3 custom-scrollbar">
+      <div className="flex-1 overflow-y-auto p-3 space-y-3 lg:space-y-2 custom-scrollbar">
         {/* My Info Card - Always on top */}
         {myPlayer && (
           <MyInfoCard
@@ -499,7 +499,7 @@ export const LeftSidebar = memo(function LeftSidebar({
         {otherPlayers.length > 0 && (
           <div className="flex items-center gap-2 px-1">
             <div className="flex-1 h-px bg-gradient-to-r from-transparent via-slate-600/50 to-transparent" />
-            <span className="text-[10px] text-slate-500 uppercase tracking-wider">
+            <span className="text-sm text-slate-500 uppercase tracking-wider">
               其他玩家
             </span>
             <div className="flex-1 h-px bg-gradient-to-r from-transparent via-slate-600/50 to-transparent" />
@@ -526,7 +526,7 @@ export const LeftSidebar = memo(function LeftSidebar({
       <div className="px-4 py-2 border-t border-purple-500/20 flex-shrink-0 bg-slate-900/50">
         <div className="text-center">
           <span className={cn(
-            'text-xs px-3 py-1 rounded-full',
+            'text-sm font-bold px-3 py-1 rounded-full',
             phase === 'HUNTING' && 'bg-blue-500/20 text-blue-300',
             phase === 'ACTION' && 'bg-emerald-500/20 text-emerald-300',
             phase === 'WAITING' && 'bg-slate-500/20 text-slate-400',
@@ -542,7 +542,7 @@ export const LeftSidebar = memo(function LeftSidebar({
         </div>
       </div>
 
-      {footer && <div className="hidden max-h-[45vh] flex-shrink-0 overflow-y-auto border-t border-slate-700/50 p-3 lg:block">{footer}</div>}
+      {footer && <div className="hidden max-h-[30vh] flex-shrink-0 overflow-y-auto border-t border-slate-700/50 p-3 lg:block">{footer}</div>}
 
       {/* Artifact Preview Modal */}
       {selectedArtifactId && (
