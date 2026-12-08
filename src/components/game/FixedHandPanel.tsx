@@ -91,7 +91,7 @@ const ViewModeButton = memo(function ViewModeButton({
     <button
       onClick={onClick}
       className={cn(
-        'p-2 rounded-lg transition-all duration-150',
+        'flex h-11 w-11 items-center justify-center rounded-lg transition-all duration-150',
         'hover:bg-purple-500/20',
         isActive
           ? 'bg-purple-600/40 text-purple-300'

@@ -217,7 +217,7 @@ const PlayerFieldSection = memo(function PlayerFieldSection({
       {/* Main Content: Current Turn Cards + Field Cards in same row */}
       <div className="flex gap-4">
         {/* All Cards Container - Current Turn Cards + Field Cards in one row */}
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-col gap-2">
             {/* Cards Row - Action Phase Slots + Divider + Field Cards */}
             <div className="flex gap-4 items-start">
@@ -289,7 +289,7 @@ const PlayerFieldSection = memo(function PlayerFieldSection({
                                             handleCurrentCardMoveToHand(card.instanceId)
                                           }}
                                           className={cn(
-                                            'px-2 py-1 text-xs rounded-md',
+                                            'min-h-[44px] px-3 py-1 text-xs rounded-md',
                                             'bg-green-600 hover:bg-green-500 text-white',
                                             'shadow-lg border border-green-400/50',
                                             'whitespace-nowrap'
@@ -311,7 +311,7 @@ const PlayerFieldSection = memo(function PlayerFieldSection({
                                               handleCurrentCardSell(card.instanceId)
                                             }}
                                             className={cn(
-                                              'px-2 py-1 text-xs rounded-md',
+                                              'min-h-[44px] px-3 py-1 text-xs rounded-md',
                                               'bg-amber-600 hover:bg-amber-500 text-white',
                                               'shadow-lg border border-amber-400/50',
                                               'whitespace-nowrap'
@@ -417,7 +417,7 @@ const PlayerFieldSection = memo(function PlayerFieldSection({
                                           handleCardReturn(card.instanceId)
                                         }}
                                         className={cn(
-                                          'px-2 py-1 text-xs rounded-md',
+                                          'min-h-[44px] px-3 py-1 text-xs rounded-md',
                                           'bg-blue-600 hover:bg-blue-500 text-white',
                                           'shadow-lg border border-blue-400/50',
                                           'whitespace-nowrap'
@@ -437,7 +437,7 @@ const PlayerFieldSection = memo(function PlayerFieldSection({
                                           handleCardDiscard(card.instanceId)
                                         }}
                                         className={cn(
-                                          'px-2 py-1 text-xs rounded-md',
+                                          'min-h-[44px] px-3 py-1 text-xs rounded-md',
                                           'bg-red-600 hover:bg-red-500 text-white',
                                           'shadow-lg border border-red-400/50',
                                           'whitespace-nowrap'
@@ -455,7 +455,7 @@ const PlayerFieldSection = memo(function PlayerFieldSection({
                                           handleCardMoveToSanctuary(card.instanceId)
                                         }}
                                         className={cn(
-                                          'px-2 py-1 text-xs rounded-md',
+                                          'min-h-[44px] px-3 py-1 text-xs rounded-md',
                                           'bg-green-600 hover:bg-green-500 text-white',
                                           'shadow-lg border border-green-400/50',
                                           'whitespace-nowrap'

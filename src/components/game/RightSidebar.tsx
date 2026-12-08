@@ -268,7 +268,7 @@ export const RightSidebar = memo(function RightSidebar({
       </div>
 
       {/* Scrollable Content */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-4 custom-scrollbar">
+      <div className="flex-1 overflow-y-auto p-3 space-y-4 custom-scrollbar lg:pb-24">
         {/* Bank - 6 Slot System */}
         <BankArea
           ref={bankAreaRef}

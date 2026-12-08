@@ -143,7 +143,7 @@ export const CurrentTurnCards = memo(function CurrentTurnCards({
                     <button
                       onClick={(e) => handleMoveToHand(card.instanceId, e)}
                       className={cn(
-                        'px-2 py-1 text-xs rounded-md',
+                        'min-h-[44px] px-3 py-1 text-xs rounded-md',
                         'bg-green-600 hover:bg-green-500 text-white',
                         'shadow-lg border border-green-400/50',
                         'whitespace-nowrap'
@@ -162,7 +162,7 @@ export const CurrentTurnCards = memo(function CurrentTurnCards({
                       <button
                         onClick={(e) => handleSell(card.instanceId, e)}
                         className={cn(
-                          'px-2 py-1 text-xs rounded-md',
+                          'min-h-[44px] px-3 py-1 text-xs rounded-md',
                           'bg-amber-600 hover:bg-amber-500 text-white',
                           'shadow-lg border border-amber-400/50',
                           'whitespace-nowrap'

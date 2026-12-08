@@ -40,7 +40,7 @@ export async function openPlayer(browser: Browser, { viewport, lobbyName }: Play
   // 結算待處理牌的呼吸動畫無限縮放，Playwright 會一直判定元素不穩定而點不下去；減少動態時動畫只跑一次。
   const context = await browser.newContext({
     reducedMotion: 'reduce',
-    ...(viewport ? { viewport, hasTouch: true, isMobile: true } : {}),
+    ...(viewport ? { viewport, hasTouch: viewport.width < 768, isMobile: viewport.width < 768 } : {}),
   })
   await context.route(url => /^https?:$/.test(url.protocol) && !isLocal(url), route => route.abort())
   await context.routeWebSocket(url => !isLocal(url), socket => socket.close())

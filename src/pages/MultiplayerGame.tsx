@@ -2287,7 +2287,7 @@ export function MultiplayerGame() {
         bodyClassName={HAND_PANEL_INSET[handViewMode].body}
         dock={
           <>
-            <div className="w-full lg:fixed lg:bottom-4 lg:left-4 lg:z-50 lg:w-72">
+            <div className="w-full lg:hidden">
               <ActionLog
                 logs={gameRoom.actionLog || []}
                 playerColors={playerColors}
@@ -2350,6 +2350,7 @@ export function MultiplayerGame() {
             currentRound={gameRoom.currentRound}
             mySelectedArtifacts={mySelectedArtifacts}
             allArtifactSelections={gameRoom.artifactSelections || {}}
+            footer={<ActionLog logs={gameRoom.actionLog || []} playerColors={playerColors} maxLogs={50} />}
           />
         }
         rightSidebar={
