@@ -478,7 +478,7 @@ export const LeftSidebar = memo(function LeftSidebar({
       </div>
 
       {/* Scrollable Content */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-3 lg:space-y-2 custom-scrollbar">
+      <div className={cn('flex-1 overflow-y-auto p-3 space-y-3 lg:space-y-2 custom-scrollbar', footer && 'lg:flex-initial lg:min-h-0')}>
         {/* My Info Card - Always on top */}
         {myPlayer && (
           <MyInfoCard
@@ -542,7 +542,7 @@ export const LeftSidebar = memo(function LeftSidebar({
         </div>
       </div>
 
-      {footer && <div className="hidden max-h-[30vh] flex-shrink-0 overflow-y-auto border-t border-slate-700/50 p-3 lg:block">{footer}</div>}
+      {footer && <div className="hidden min-h-[5.5rem] flex-1 overflow-y-auto border-t border-slate-700/50 p-3 lg:block">{footer}</div>}
 
       {/* Artifact Preview Modal */}
       {selectedArtifactId && (
