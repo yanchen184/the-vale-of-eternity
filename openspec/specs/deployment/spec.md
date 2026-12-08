@@ -57,6 +57,15 @@
 - **WHEN** `Range` 起點大於等於檔案大小
 - **THEN** 回 416，`Content-Range: bytes */<檔案大小>`
 
+### Requirement: 靜態檔都存在
+
+前端程式碼引用的卡圖與寫死的靜態檔網址 SHALL 都對應到 `public/` 底下存在的檔案；查不到卡圖時用內嵌 SVG（`src/lib/card-images.ts` 的 `PLACEHOLDER_IMAGE`），不發出網路請求。卡背以 CSS 漸層繪製（`src/components/game/PlayerHandPreview.tsx`），不請求圖檔。
+
+#### Scenario: 對局中不出現 404
+
+- **WHEN** 玩家在正式站打完一局
+- **THEN** 瀏覽器沒有對 `/the-vale-of-eternity/` 底下靜態檔回 404 的請求
+
 ## Evidence and limits
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
@@ -64,6 +73,9 @@
 | 自動部署 | — | `.github/workflows/deploy.yml` | Health check 步驟 | 每次部署執行 |
 | 網站路徑 | — | — | — | 無自動測試，依據見下 |
 | 對局伺服器 | 426、403 | `.github/workflows/deploy.yml` | Health check 步驟 | 每次部署執行 |
+| 靜態檔都存在 | — | `src/lib/__tests__/static-assets.test.ts` | 每張卡（基本＋DLC）都對到 public/ 裡真的存在的卡圖 | 通過 |
+| 靜態檔都存在 | — | `src/lib/__tests__/static-assets.test.ts` | 找不到卡圖時用內嵌圖，不發出網路請求 | 通過 |
+| 靜態檔都存在 | — | `src/lib/__tests__/static-assets.test.ts` | 原始碼寫死的靜態檔網址都存在於 public/ | 通過 |
 | 展示影片 | 200、206、416、HEAD、非 200 原樣傳回 | `tests/server/media-range.test.ts` | 媒體檔 Range 請求（9 項） | 通過 |
 
 - Worker 設定在 `wrangler.toml`（custom domain `vale.yanchen.app`、靜態檔目錄 `.site`），路由邏輯在 `worker/index.ts`，Durable Object 在 `worker/game-room.ts`，整理靜態檔在 `scripts/stage-site.mjs`。

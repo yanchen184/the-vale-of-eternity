@@ -50,12 +50,27 @@
 
 ### Requirement: 結束後進入最終計分
 
-多人遊戲頁在狀態變為已結束時 SHALL 呼叫最終計分並顯示名次與分數。
+多人遊戲頁在狀態變為已結束時 SHALL 立即打開「遊戲結束」視窗，再呼叫最終計分顯示名次與分數。每次讀取限時 5 秒，最多 3 次、間隔 1 秒（`src/lib/final-standings-loader.ts` 的 `DEFAULT_FINAL_STANDINGS_OPTIONS`）。讀取期間顯示「正在計算最終分數…」（`src/pages/MultiplayerGame.tsx` 的 `final-scores-loading`）。
 
 #### Scenario: 遊戲自動結束
 
 - **WHEN** 狀態變為已結束
 - **THEN** 顯示「遊戲結束」，名次與分數和資料庫一致（UI-7）
+
+#### Scenario: 平手
+
+- **WHEN** 兩位玩家最終分數與場上牌數都相同
+- **THEN** 兩位都顯示第 1 名
+
+#### Scenario: 最終計分讀不到
+
+- **WHEN** 3 次讀取都失敗或逾時，且畫面上有玩家資料
+- **THEN** 視窗照常顯示，以畫面上的分數排名，並顯示「無法從伺服器取得最終分數，以下是本機畫面上的分數。」、失敗原因與「重新取得分數」按鈕
+
+#### Scenario: 最終計分讀不到且沒有玩家資料
+
+- **WHEN** 3 次讀取都失敗，且畫面上沒有玩家資料
+- **THEN** 視窗顯示「無法取得最終分數，請重試。」、失敗原因與「重新取得分數」按鈕
 
 ## Evidence and limits
 
@@ -70,6 +85,11 @@
 | 最終分數 | SCORE-1 | `tests/server/current-state.test.ts` | SCORE-1 最終分數就是計分軌分數，計算時不改寫它 | 已驗 |
 | 最終分數 | — | `src/lib/__tests__/final-ranking.test.ts` | rankFinalStandings | 已驗 |
 | 空場地計分 | SCORE-2 | `tests/server/current-state.test.ts` | SCORE-2 場上沒牌也能計分；同分時場上數量多者勝，再相同則並列 | 已驗 |
+| 結束後進入最終計分 | — | `src/lib/__tests__/final-standings-loader.test.ts` | 失敗兩次後第三次成功 | 已驗 |
+| 結束後進入最終計分 | — | `src/lib/__tests__/final-standings-loader.test.ts` | 每次都不回應時以逾時錯誤結束 | 已驗 |
+| 結束後進入最終計分 | — | `src/lib/__tests__/final-standings-loader.test.ts` | 平手：伺服器回來的兩位玩家同為第 1 名 | 已驗 |
+| 結束後進入最終計分 | — | `src/lib/__tests__/final-standings-loader.test.ts` | 平手且結算讀取一直沒回應：改用本機資料，仍是兩位第 1 名並附錯誤原因 | 已驗 |
+| 結束後進入最終計分 | — | `src/lib/__tests__/final-standings-loader.test.ts` | 結算讀取失敗且本機沒有玩家資料：丟出錯誤 | 已驗 |
 | 結束後進入最終計分 | UI-7 | `tests/server/current-state.ui.ts` | UI-7 兩人只靠畫面打完一局（第 10 回合或 60 分結束），結束畫面的名次與分數對得上資料庫 | 已驗 |
 
 - 原版同分規則的第二層（場上牌數相同後）以並列處理，規則書未寫更細的判定。
