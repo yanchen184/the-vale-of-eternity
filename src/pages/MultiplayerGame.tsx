@@ -2472,10 +2472,6 @@ export function MultiplayerGame() {
                     setHandViewMode('standard')
                   }
                 }}
-                onHandPreviewClick={(_playerId) => {
-                  // Toggle hand panel between minimized and standard
-                  setHandViewMode(prev => prev === 'minimized' ? 'standard' : 'minimized')
-                }}
               />
             )}
 
@@ -2513,10 +2509,6 @@ export function MultiplayerGame() {
                   if (handViewMode === 'minimized') {
                     setHandViewMode('standard')
                   }
-                }}
-                onHandPreviewClick={(_playerId) => {
-                  // Toggle hand panel between minimized and standard
-                  setHandViewMode(prev => prev === 'minimized' ? 'standard' : 'minimized')
                 }}
               />
             )}

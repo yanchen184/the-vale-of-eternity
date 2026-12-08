@@ -57,8 +57,6 @@ export interface PlayersFieldAreaProps {
   onCurrentCardSell?: (playerId: string, cardId: string) => void
   /** Callback when a current turn card is clicked - used to expand hand panel if minimized (optional) */
   onCurrentTurnCardClick?: (playerId: string, cardId: string) => void
-  /** Callback when hand preview is clicked - used to toggle hand panel (optional) */
-  onHandPreviewClick?: (playerId: string) => void
   /** Cards with pending resolution effects (show breathing glow) */
   pendingResolutionCards?: string[]
   /** Callback when a field card with pending resolution is clicked */
@@ -84,7 +82,6 @@ interface PlayerFieldSectionProps {
   onCurrentCardMoveToHand?: (cardId: string) => void
   onCurrentCardSell?: (cardId: string) => void
   onCurrentTurnCardClick?: (cardId: string) => void
-  onHandPreviewClick?: () => void
   /** Cards with pending resolution effects (show breathing glow) */
   pendingResolutionCards?: string[]
   /** Callback when a field card with pending resolution is clicked */
@@ -94,7 +91,6 @@ interface PlayerFieldSectionProps {
 const PlayerFieldSection = memo(function PlayerFieldSection({
   player,
   isCurrentPlayer,
-  onHandPreviewClick,
   position,
   phase,
   currentRound,
@@ -520,14 +516,15 @@ const PlayerFieldSection = memo(function PlayerFieldSection({
         </div>
       </div>
 
-      {/* Hand Preview - Below field cards */}
-      <div className="mt-4 pt-3 border-t border-slate-700/30">
-        <PlayerHandPreview
-          handCount={player.handCount}
-          playerName={player.name}
-          onToggleHandPanel={isCurrentPlayer ? onHandPreviewClick : undefined}
-        />
-      </div>
+      {/* Hand Preview - opponents only; own hand is shown in the hand panel */}
+      {!isCurrentPlayer && (
+        <div className="mt-4 pt-3 border-t border-slate-700/30">
+          <PlayerHandPreview
+            handCount={player.handCount}
+            playerName={player.name}
+          />
+        </div>
+      )}
 
       {/* Decorative corner based on player color */}
       <div
@@ -558,7 +555,6 @@ export const PlayersFieldArea = memo(function PlayersFieldArea({
   onCurrentCardMoveToHand,
   onCurrentCardSell,
   onCurrentTurnCardClick,
-  onHandPreviewClick,
   pendingResolutionCards,
   onResolutionCardClick,
   className,
@@ -679,7 +675,6 @@ export const PlayersFieldArea = memo(function PlayersFieldArea({
               onCurrentCardMoveToHand={(cardId) => handlePlayerCurrentCardMoveToHand(player.playerId, cardId)}
               onCurrentCardSell={(cardId) => handlePlayerCurrentCardSell(player.playerId, cardId)}
               onCurrentTurnCardClick={(cardId) => handleCurrentTurnCardClick(player.playerId, cardId)}
-              onHandPreviewClick={player.playerId === currentPlayerId ? () => onHandPreviewClick?.(player.playerId) : undefined}
               pendingResolutionCards={pendingResolutionCards}
               onResolutionCardClick={(cardId) => onResolutionCardClick?.(player.playerId, cardId)}
             />

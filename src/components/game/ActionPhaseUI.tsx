@@ -36,7 +36,6 @@ export interface ActionPhaseUIProps {
   onCurrentCardMoveToHand?: (playerId: string, cardId: string) => void
   onCurrentCardSell?: (playerId: string, cardId: string) => void
   onCurrentTurnCardClick?: (playerId: string, cardId: string) => void
-  onHandPreviewClick?: (playerId: string) => void
   // Resolution phase props (v1.3.0)
   pendingResolutionCards?: string[]
   onResolutionCardClick?: (playerId: string, cardId: string) => void
@@ -65,7 +64,6 @@ export function ActionPhaseUI({
   onCurrentCardMoveToHand,
   onCurrentCardSell,
   onCurrentTurnCardClick,
-  onHandPreviewClick,
   pendingResolutionCards,
   onResolutionCardClick,
 }: ActionPhaseUIProps) {
@@ -98,7 +96,6 @@ export function ActionPhaseUI({
             onCurrentCardMoveToHand={onCurrentCardMoveToHand}
             onCurrentCardSell={onCurrentCardSell}
             onCurrentTurnCardClick={onCurrentTurnCardClick}
-            onHandPreviewClick={onHandPreviewClick}
             pendingResolutionCards={pendingResolutionCards}
             onResolutionCardClick={onResolutionCardClick}
           />
