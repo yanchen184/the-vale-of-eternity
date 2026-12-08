@@ -4,7 +4,7 @@
  * 讀取：只能讀自己所在房間（games/<gameId>/players/<自己的 id> 存在）的 games/<gameId> 底下。
  */
 import { database } from '@/lib/database'
-import type { QuerySpec } from '@/lib/db'
+import { READ_DENIED, type QuerySpec } from '@/lib/db'
 import type { MemoryBackend } from '@/lib/db-memory'
 import { GAME_ACTIONS, isGameAction, type GameActionSpec } from '@/services/game-actions'
 import { multiplayerGameService } from '@/services/multiplayer-game'
@@ -93,7 +93,7 @@ export class GameServer {
     const segments = pathSegments(path)
     const spec = parseQuery(query)
     if (segments[0] !== 'games' || segments.length < 2 || !this.isMember(account, segments[1])) {
-      throw new GameServerError('沒有讀取權限')
+      throw new GameServerError(READ_DENIED)
     }
     return this.backend.readNow(segments.join('/'), spec)
   }

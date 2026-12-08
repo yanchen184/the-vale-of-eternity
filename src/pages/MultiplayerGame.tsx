@@ -7,7 +7,7 @@ console.log('[pages/MultiplayerGame.tsx] v6.29.0 loaded')
 
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useParams, useLocation, useNavigate } from 'react-router-dom'
-import { ref, onValue, off, get } from '@/lib/db'
+import { ref, onValue, off, get, READ_DENIED } from '@/lib/db'
 import { database } from '@/lib/database'
 import { ensureSignedIn } from '@/services/identity'
 import {
@@ -87,10 +87,10 @@ const HAND_PANEL_INSET = {
 // ============================================
 
 interface LocationState {
-  playerId: string
-  playerName: string
-  roomCode: string
-  isHost: boolean
+  playerId?: string
+  playerName?: string
+  roomCode?: string
+  isHost?: boolean
 }
 
 interface WaitingRoomProps {
@@ -295,39 +295,29 @@ export function MultiplayerGame() {
 
   // Dev Test Panel state (v6.18.0) - only in DEV mode
 
-  // Extract state from location or redirect
-  const originalPlayerId = state?.playerId
-  const originalPlayerName = state?.playerName
-  const roomCode = state?.roomCode
-  const isHost = state?.isHost ?? false
-
-  // Dev mode: Allow switching player perspective (v6.1.0)
-  const [devModePlayerId] = useState<string | null>(null)
-  const playerId = devModePlayerId || originalPlayerId
-  const playerName = devModePlayerId
-    ? players.find(p => p.playerId === devModePlayerId)?.name || originalPlayerName
-    : originalPlayerName
-
   // 規則只讓房間成員讀取，登入完成後才訂閱
   const [signedInUid, setSignedInUid] = useState<string | null>(null)
+  const [connectError, setConnectError] = useState<string | null>(null)
+  const [connectAttempt, setConnectAttempt] = useState(0)
+  const [readDenied, setReadDenied] = useState(false)
   useEffect(() => {
     let active = true
+    setConnectError(null)
     ensureSignedIn()
       .then(uid => { if (active) setSignedInUid(uid) })
-      .catch(err => { if (active) setError(err instanceof Error ? err.message : '登入失敗') })
+      .catch(err => { if (active) setConnectError(err instanceof Error ? err.message : '連線對局伺服器失敗') })
     return () => { active = false }
-  }, [])
+  }, [connectAttempt])
 
-  // Validate required state
+  // 身分一律取自大廳帳號；導覽 state 只當首屏提示，直接開網址也能接回對局
+  const playerId = signedInUid ?? state?.playerId
+  const playerName = players.find(p => p.playerId === playerId)?.name ?? state?.playerName
+  const isHost = gameRoom ? gameRoom.hostId === playerId : (state?.isHost ?? false)
+  const isMember = !readDenied && (!gameRoom || !signedInUid || gameRoom.playerIds.includes(signedInUid))
+
   useEffect(() => {
-    if (!gameId || !playerId || !playerName || !roomCode) {
-      console.error('[MultiplayerGame] Missing required state, redirecting...')
-      navigate('/multiplayer')
-    } else if (signedInUid && signedInUid !== originalPlayerId) {
-      console.error('[MultiplayerGame] Signed-in player does not match this seat, redirecting...')
-      navigate('/multiplayer')
-    }
-  }, [gameId, playerId, playerName, roomCode, signedInUid, originalPlayerId, navigate])
+    if (!gameId) navigate('/multiplayer')
+  }, [gameId, navigate])
 
   // Subscribe to game updates
   useEffect(() => {
@@ -354,7 +344,7 @@ export function MultiplayerGame() {
           handleGameEnd()
         }
       } else {
-        setError('Game not found')
+        setError('找不到這局遊戲')
         setTimeout(() => navigate('/multiplayer'), 2000)
       }
       setIsLoading(false)
@@ -389,7 +379,8 @@ export function MultiplayerGame() {
     }
 
     onValue(gameRef, handleGameUpdate, (err) => {
-      setError(err.message)
+      if (err.message === READ_DENIED) setReadDenied(true)
+      else setError(err.message)
       setIsLoading(false)
     })
     onValue(playersRef, handlePlayersUpdate)
@@ -1402,14 +1393,16 @@ export function MultiplayerGame() {
   )
 
   const handleReturnCoinToBank = useCallback(
-    async (coinType: StoneType) => {
-      if (!gameId || !playerId) return
+    async (coinType: StoneType): Promise<boolean> => {
+      if (!gameId || !playerId) return false
 
       try {
         play(SoundType.COIN_RETURN)
         await multiplayerGameService.returnCoinToBank(gameId, playerId, coinType)
+        return true
       } catch (err: any) {
-        setError(err.message || 'Failed to return coin to bank')
+        setError(err.message || '丟回石頭失敗')
+        return false
       }
     },
     [gameId, playerId, play]
@@ -2201,6 +2194,38 @@ export function MultiplayerGame() {
       return () => clearTimeout(timer)
     }
   }, [error])
+
+  if (connectError && !gameRoom) {
+    return (
+      <div
+        className="min-h-screen bg-slate-900 flex items-center justify-center px-4"
+        data-testid="multiplayer-connect-error"
+      >
+        <div className="text-center max-w-sm">
+          <div className="text-red-400 text-lg mb-2">無法連上對局</div>
+          <div className="text-slate-400 text-sm mb-6 break-words">{connectError}</div>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            <Button onClick={() => setConnectAttempt(n => n + 1)}>重新連線</Button>
+            <Button variant="secondary" onClick={() => navigate('/multiplayer')}>返回大廳</Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (!isMember) {
+    return (
+      <div
+        className="min-h-screen bg-slate-900 flex items-center justify-center"
+        data-testid="multiplayer-not-member"
+      >
+        <div className="text-center">
+          <div className="text-red-400 text-lg mb-4">這個大廳帳號不是本局玩家</div>
+          <Button onClick={() => navigate('/multiplayer')}>返回大廳</Button>
+        </div>
+      </div>
+    )
+  }
 
   // Loading state
   if (isLoading) {

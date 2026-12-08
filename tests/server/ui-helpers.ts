@@ -44,19 +44,38 @@ export async function openPlayer(browser: Browser, { viewport, lobbyName }: Play
   })
   await context.route(url => /^https?:$/.test(url.protocol) && !isLocal(url), route => route.abort())
   await context.routeWebSocket(url => !isLocal(url), socket => socket.close())
-  if (lobbyName) await registerOnTestLobby(context.request, lobbyName)
-  return context.newPage()
+  const page = await context.newPage()
+  if (lobbyName) lobbyEmails.set(page, await registerOnTestLobby(context.request, lobbyName))
+  return page
+}
+
+const TEST_LOBBY_PASSWORD = 'vale-ui-test'
+const lobbyEmails = new WeakMap<Page, string>()
+
+/** openPlayer 註冊的測試大廳帳號電子郵件；換一個瀏覽器登入同一帳號時用。 */
+export function lobbyEmailOf(page: Page): string {
+  const email = lobbyEmails.get(page)
+  if (!email) throw new Error('這個頁面沒有註冊測試大廳帳號')
+  return email
+}
+
+/** 在另一個瀏覽器 context 以既有測試大廳帳號登入。 */
+export async function loginOnTestLobby(request: APIRequestContext, email: string): Promise<void> {
+  const response = await request.post(`${TEST_LOBBY_ORIGIN}/api/auth/login`, { data: { email, password: TEST_LOBBY_PASSWORD } })
+  expect(response.ok(), await response.text()).toBe(true)
 }
 
 /** 測試大廳（tests/lobby/fakeLobby.mjs）的位置，與 tests/server/playwright.config.ts 的 webServer 一致。 */
 export const TEST_LOBBY_ORIGIN = 'http://localhost:8799'
 
-/** 以 API 註冊測試大廳帳號；回應的 session cookie 存進這個瀏覽器 context。 */
-async function registerOnTestLobby(request: APIRequestContext, name: string): Promise<void> {
+/** 以 API 註冊測試大廳帳號；回應的 session cookie 存進這個瀏覽器 context。回傳電子郵件。 */
+async function registerOnTestLobby(request: APIRequestContext, name: string): Promise<string> {
+  const email = `${randomUUID()}@example.test`
   const response = await request.post(`${TEST_LOBBY_ORIGIN}/api/auth/register`, {
-    data: { name, email: `${randomUUID()}@example.test`, password: 'vale-ui-test' },
+    data: { name, email, password: TEST_LOBBY_PASSWORD },
   })
   expect(response.ok(), await response.text()).toBe(true)
+  return email
 }
 
 export const shot = (page: Page, name: string): Promise<Buffer> =>
@@ -194,11 +213,14 @@ const CARDS_LEAVING_FIELD_ON_SUMMON = ['A003', 'A004']
 const coinValue = (stones: Record<string, number> = {}): number =>
   (stones.ONE ?? 0) + 3 * (stones.THREE ?? 0) + 6 * (stones.SIX ?? 0)
 
+/** 一顆一顆丟到不超量；每次等石頭數更新、按鈕解鎖再丟下一顆。 */
 export async function discardExcess(page: Page): Promise<void> {
   const discard = page.locator('[data-testid^="discard-stone-"]')
+  const status = page.getByTestId('stone-limit-status')
   while (await discard.count()) {
+    const before = await status.textContent()
     await discard.first().click()
-    await page.waitForTimeout(300)
+    await expect(status).not.toHaveText(before ?? '')
   }
 }
 

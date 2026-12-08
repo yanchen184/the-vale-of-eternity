@@ -5,7 +5,7 @@
  */
 console.log('[components/game/RightSidebar.tsx] v5.5.0 loaded')
 
-import { memo, useRef, useCallback, useEffect } from 'react'
+import { memo, useRef, useCallback, useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
 import type { StonePool } from '@/types/game'
 import { createEmptyStonePool } from '@/types/game'
@@ -52,8 +52,8 @@ export interface RightSidebarProps {
   phase?: 'WAITING' | 'HUNTING' | 'ACTION' | 'RESOLUTION' | 'ENDED'
   /** Callback when taking a coin from bank */
   onTakeCoin?: (coinType: StoneType) => void
-  /** Callback when returning a coin to bank */
-  onReturnCoin?: (coinType: StoneType) => void
+  /** 丟回一顆石頭到銀行；回傳 false 或拒絕代表沒丟成 */
+  onReturnCoin?: (coinType: StoneType) => void | Promise<boolean>
   /** Callback when confirming card selection (hunting phase) */
   onConfirmSelection?: () => void
   /** Callback when ending turn (action phase) */
@@ -184,6 +184,25 @@ export const RightSidebar = memo(function RightSidebar({
   const currentPlayerTotalCoins = countStones(currentPlayerCoins)
   const canTakeMoreCoins = currentPlayerTotalCoins < currentPlayerStoneLimit
   const excessCoins = Math.max(0, currentPlayerTotalCoins - currentPlayerStoneLimit)
+  // 送出丟石時記下當下總數；新的石頭數到達前鎖住按鈕，避免連點多丟或點到正在重畫的按鈕
+  const [returningFrom, setReturningFrom] = useState<number | null>(null)
+  const returningStone = returningFrom === currentPlayerTotalCoins
+  // 新的石頭數一到就解鎖；不清掉的話，之後回合石頭數又回到同一個值時按鈕會一直鎖著
+  useEffect(() => {
+    if (returningFrom !== null && returningFrom !== currentPlayerTotalCoins) setReturningFrom(null)
+  }, [returningFrom, currentPlayerTotalCoins])
+
+  const discardStone = useCallback(
+    (type: StoneType) => {
+      if (!onReturnCoin || returningStone) return
+      setReturningFrom(currentPlayerTotalCoins)
+      Promise.resolve(onReturnCoin(type)).then(
+        ok => ok === false && setReturningFrom(null),
+        () => setReturningFrom(null)
+      )
+    },
+    [onReturnCoin, returningStone, currentPlayerTotalCoins]
+  )
 
   // 處理從銀行拿取金幣 - 直接執行邏輯，動畫由 useEffect 自動觸發
   const handleTakeCoinFromBank = useCallback(
@@ -269,15 +288,16 @@ export const RightSidebar = memo(function RightSidebar({
             ? `石頭 ${currentPlayerTotalCoins} / ${currentPlayerStoneLimit} 顆，請先丟回 ${excessCoins} 顆`
             : `石頭 ${currentPlayerTotalCoins} / ${currentPlayerStoneLimit} 顆`}
           {excessCoins > 0 && onReturnCoin && (
-            <div className="mt-1 flex flex-wrap justify-center gap-1">
+            <div className="mt-1 flex flex-wrap justify-center gap-1" aria-busy={returningStone}>
               {Object.values(StoneType)
                 .filter(type => (currentPlayerCoins?.[type] ?? 0) > 0)
                 .map(type => (
                   <button
                     key={type}
                     type="button"
-                    onClick={() => onReturnCoin(type)}
-                    className="px-2 py-0.5 rounded bg-red-700 hover:bg-red-600 text-white"
+                    onClick={() => discardStone(type)}
+                    disabled={returningStone}
+                    className="min-h-[44px] min-w-[44px] px-3 rounded-lg bg-red-700 hover:bg-red-600 active:scale-95 text-white transition disabled:opacity-60 disabled:cursor-wait"
                     data-testid={`discard-stone-${type}`}
                   >
                     丟 {STONE_LABELS[type]}（{currentPlayerCoins?.[type]}）
