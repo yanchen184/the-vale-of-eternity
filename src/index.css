@@ -788,8 +788,16 @@
 
   @media (min-width: 1024px) {
     .hand-panel {
-      left: 320px;
-      right: 320px;
+      left: 332px;
+      right: 332px;
+      bottom: 20px;
+      border-width: 2px;
+      border-radius: 1rem;
+      overflow: hidden;
+    }
+
+    .hand-panel.hand-panel--standard {
+      height: 348px;
     }
   }
 

@@ -170,7 +170,7 @@ export const FixedHandPanel = memo(function FixedHandPanel({
         >
           <div className="flex items-center gap-3">
             <Hand className="w-5 h-5 text-purple-400" />
-            <span className="font-bold text-purple-300">
+            <span className="font-bold text-purple-300 lg:text-lg">
               我的手牌 ({cards.length} 張)
             </span>
           </div>

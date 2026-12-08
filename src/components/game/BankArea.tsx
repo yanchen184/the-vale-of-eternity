@@ -125,8 +125,8 @@ export const BankArea = memo(
       >
         {/* Compact Header */}
         <div className="flex items-center justify-between mb-2">
-          <h3 className="text-sm font-semibold text-amber-400">銀行</h3>
-          <span className="text-xs text-slate-400">
+          <h3 className="text-sm lg:text-base font-semibold lg:font-bold text-amber-400">銀行</h3>
+          <span className="text-xs lg:text-sm text-slate-400">
             {allowInteraction ? '可拿取' : '鎖定'}
           </span>
         </div>

@@ -34,6 +34,8 @@ export interface PlayerCoinAreaCompactProps {
   onReturnCoin?: (coinType: StoneType, slotElement: HTMLElement) => void
   /** Callback when clicking a coin to discard (single player mode) */
   onCoinClick?: (coinType: StoneType) => void
+  /** Visual size; 'md' is used by the desktop right sidebar */
+  size?: 'sm' | 'md'
   /** Additional CSS classes */
   className?: string
 }
@@ -131,6 +133,7 @@ export const PlayerCoinAreaCompact = memo(
         isPlayerTurn = false,
         onReturnCoin,
         onCoinClick,
+        size = 'sm',
         className = '',
       },
       ref
@@ -141,6 +144,7 @@ export const PlayerCoinAreaCompact = memo(
       const totalValue = calculateStonePoolValue(playerCoins)
       const coinSlots = useMemo(() => createCoinSlots(playerCoins), [playerCoins])
       const filledSlots = coinSlots.filter((s) => s.stoneType !== null).length
+      const md = size === 'md'
 
       // Expose methods via ref for animation targeting
       useImperativeHandle(ref, () => ({
@@ -187,7 +191,7 @@ export const PlayerCoinAreaCompact = memo(
               />
               <span
                 className={cn(
-                  'text-xs font-medium truncate max-w-[60px]',
+                  md ? 'text-base font-bold truncate max-w-[120px]' : 'text-xs font-medium truncate max-w-[60px]',
                   isCurrentPlayer ? 'text-vale-300' : 'text-slate-300'
                 )}
                 title={playerName}
@@ -196,10 +200,10 @@ export const PlayerCoinAreaCompact = memo(
               </span>
             </div>
             <div className="flex items-center gap-1">
-              <span className="text-amber-400 font-bold text-sm">
+              <span className={cn('text-amber-400 font-bold', md ? 'text-lg' : 'text-sm')}>
                 {totalValue}
               </span>
-              <span className="text-slate-500 text-xs">元</span>
+              <span className={cn('text-slate-500', md ? 'text-sm' : 'text-xs')}>元</span>
             </div>
           </div>
 
@@ -212,7 +216,7 @@ export const PlayerCoinAreaCompact = memo(
                   if (el) slotRefs.current.set(slot.index, el)
                 }}
                 className={cn(
-                  'aspect-square rounded border flex items-center justify-center',
+                  md ? 'aspect-[6/5] rounded-lg border flex items-center justify-center' : 'aspect-square rounded border flex items-center justify-center',
                   slot.stoneType
                     ? 'border-amber-500/30 bg-slate-700/50 cursor-pointer hover:bg-slate-700/70 transition-colors'
                     : 'border-dashed border-slate-600/30 bg-slate-800/20'
@@ -248,7 +252,7 @@ export const PlayerCoinAreaCompact = memo(
 
           {/* Slot Count */}
           <div className="mt-1 text-center">
-            <span className="text-[10px] text-slate-500">
+            <span className={cn('text-slate-500', md ? 'text-xs' : 'text-[10px]')}>
               {filledSlots}/{MAX_SLOTS}
             </span>
           </div>
