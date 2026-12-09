@@ -3,12 +3,12 @@
  * 每位玩家每回合：賣掉抽到的第一張、第二張收進手牌，付得起就召喚手牌中最便宜的牌；石頭超過上限就先丟到上限。
  */
 import { BASE_CARDS } from '@/data/cards/base-cards'
-import { choiceCardLookup, multiplayerGameService as service, type ChoiceGameState, type GameRoom } from './service'
+import { choiceCardLookup, multiplayerGameService as service, otherPlayerFields, type ChoiceGameState, type GameRoom } from './service'
 import { selectStonePayment } from '@/lib/stone-payment'
 import {
   afterFreeSummon, freeSummonEffect, freeSummonOptions, freeSummonTargets, type FreeSummonChoice, type InstantCheck, type SummonZones,
 } from '@/lib/free-summon'
-import { instantChoiceAvailable, type EffectChoice } from '@/lib/choice-effects'
+import { CHOICE_ACTIVE_CARD_IDS, instantChoiceAvailable, type EffectChoice } from '@/lib/choice-effects'
 import { expect } from 'vitest'
 import { discardExcessStones, finishHunting, readGame, readPlayer, resolutionChoice, summonChoices } from './helpers'
 
@@ -67,7 +67,8 @@ interface SummonPlan {
 /** 召喚 id 要傳的免費召喚與即時效果選擇；效果無法完成時回傳 null。 */
 function planSummon(game: GameRoom, playerId: string, id: string, hand: string[], field: string[], round: number): SummonPlan | null {
   const cards = (game as unknown as ChoiceGameState).cards
-  const instantOk: InstantCheck = (sid, zones) => instantChoiceAvailable(sid, zones, choiceCardLookup(cards))
+  const instantOk: InstantCheck = (sid, zones) =>
+    instantChoiceAvailable(sid, { ...zones, others: otherPlayerFields(game as unknown as ChoiceGameState, playerId) }, choiceCardLookup(cards))
   const zones = { hand: hand.filter(h => h !== id), field: [...field, id] }
   const free = firstFreeSummonPlan(id, zones, round, instantOk)
   if (free === null) return null
@@ -114,6 +115,7 @@ export async function playAction(gameId: string, playerId: string, round: number
     const plan = planFor(pick)!
     await service.tameCard(gameId, playerId, pick, plan.freeSummon, plan.effectChoices)
     tamed.push(pick)
+    if ((await readGame(gameId)).resolutionState?.genie?.playerId === playerId) await processPending(gameId, playerId)
     discarded += await discardExcessStones(gameId, playerId)
   }
   await service.passTurn(gameId, playerId)
@@ -173,19 +175,29 @@ export async function playToEnd(
   return { game, log }
 }
 
+/** 依序發動 playerId 待處理的結算效果（結算階段，或行動階段精靈發動時）。 */
+async function processPending(gameId: string, playerId: string): Promise<void> {
+  const skipped: string[] = []
+  for (;;) {
+    const game = await readGame(gameId)
+    const pending = game.resolutionState?.pendingCards?.[playerId] ?? []
+    const processed = game.resolutionState?.processedCards?.[playerId] ?? []
+    const next = pending.find(id => !processed.includes(id) && !skipped.includes(id))
+    if (!next) return
+    const choice = resolutionChoice(game, playerId, next)
+    const activate = choice !== undefined || !CHOICE_ACTIVE_CARD_IDS.includes(templateOf(next)?.id ?? '')
+    // 結算階段不發動的牌不會標成已處理，略過即可
+    if (!activate && game.status === 'RESOLUTION') skipped.push(next)
+    else await service.processResolutionCard(gameId, playerId, next, activate, choice)
+  }
+}
+
 /** 結算階段：依序處理每位玩家待結算的牌並結束結算。 */
 export async function playResolution(gameId: string): Promise<void> {
   let game = await readGame(gameId)
   while (game.status === 'RESOLUTION') {
     const playerId = game.playerIds[game.currentPlayerIndex]
-    for (;;) {
-      const pending = game.resolutionState?.pendingCards?.[playerId] ?? []
-      const processed = game.resolutionState?.processedCards?.[playerId] ?? []
-      const next = pending.find(id => !processed.includes(id))
-      if (!next) break
-      await service.processResolutionCard(gameId, playerId, next, true, resolutionChoice(game, playerId, next))
-      game = await readGame(gameId)
-    }
+    await processPending(gameId, playerId)
     discarded += await discardExcessStones(gameId, playerId)
     await service.finishResolution(gameId, playerId)
     game = await readGame(gameId)

@@ -70,7 +70,7 @@ import {
   CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, COPY_CARD_IDS, choicePrompt, copiedChoicePrompt, instantChoiceAvailable,
   type ChoiceContext, type EffectChoice,
 } from '@/lib/choice-effects'
-import { choiceCardLookup, playerChoiceContext, type ChoiceGameState } from '@/services/multiplayer-game'
+import { choiceCardLookup, otherPlayerFields, playerChoiceContext, type ChoiceGameState } from '@/services/multiplayer-game'
 import { DLC_CARDS_BY_ID } from '@/data/dlc-cards'
 
 /** 與 index.css 的 .hand-panel--* 高度相同，讓固定在底部的手牌面板不蓋住可捲動內容的最後一段 */
@@ -867,20 +867,24 @@ export function MultiplayerGame() {
 
   // Calculate pending resolution cards for current player (v6.13.0)
   // Filter out cards that have already activated their effects (hasActivatedEffect: true)
+  /** 行動階段召喚精靈後，自己要先處理場上的結算效果 */
+  const genieActive = gameRoom?.status === 'ACTION' && !!playerId && gameRoom.resolutionState?.genie?.playerId === playerId
+  const resolutionOpen = gameRoom?.status === 'RESOLUTION' || genieActive
+
   const pendingResolutionCards = useMemo(() => {
-    if (!gameRoom || gameRoom.status !== 'RESOLUTION' || !playerId) return []
+    if (!gameRoom || !resolutionOpen || !playerId) return []
     const allPending = gameRoom.resolutionState?.pendingCards?.[playerId] || []
     // Only include cards that haven't activated their effects yet
     return allPending.filter(cardId => {
       const cardData = cards[cardId]
       return !cardData?.hasActivatedEffect
     })
-  }, [gameRoom, playerId, cards])
+  }, [gameRoom, resolutionOpen, playerId, cards])
 
   const processedResolutionCards = useMemo(() => {
-    if (!gameRoom || gameRoom.status !== 'RESOLUTION' || !playerId) return []
+    if (!gameRoom || !resolutionOpen || !playerId) return []
     return gameRoom.resolutionState?.processedCards?.[playerId] || []
-  }, [gameRoom, playerId])
+  }, [gameRoom, resolutionOpen, playerId])
 
   const unprocessedResolutionCardsCount = useMemo(() => {
     const processedSet = new Set(processedResolutionCards)
@@ -980,11 +984,6 @@ export function MultiplayerGame() {
     [cards]
   )
 
-  const instantOk = useCallback<InstantCheck>(
-    (id, zones) => instantChoiceAvailable(id, zones, choiceCardLookup(cards)),
-    [cards]
-  )
-
   const choiceGame = useMemo<ChoiceGameState | null>(
     () =>
       gameRoom && {
@@ -994,6 +993,15 @@ export function MultiplayerGame() {
         cards,
       },
     [gameRoom, players, cards]
+  )
+
+  const instantOk = useCallback<InstantCheck>(
+    (id, zones) => instantChoiceAvailable(
+      id,
+      { ...zones, others: choiceGame && playerId ? otherPlayerFields(choiceGame, playerId) : [] },
+      choiceCardLookup(cards)
+    ),
+    [cards, choiceGame, playerId]
   )
 
   const cardNameOf = useCallback(
@@ -1513,7 +1521,7 @@ export function MultiplayerGame() {
   // Resolution phase handlers (v6.13.0)
   const handleFieldCardClickInResolution = useCallback(
     (cardInstanceId: string) => {
-      if (!gameRoom || gameRoom.status !== 'RESOLUTION') return
+      if (!gameRoom || !resolutionOpen) return
       if (!currentPlayer || !playerId) return
 
       // Check if this is a pending resolution card for current player
@@ -1531,7 +1539,7 @@ export function MultiplayerGame() {
       setResolutionCard(cardInstance)
       setShowResolutionModal(true)
     },
-    [gameRoom, currentPlayer, playerId, cards]
+    [gameRoom, resolutionOpen, currentPlayer, playerId, cards]
   )
 
   const handleResolutionConfirm = useCallback(
@@ -2465,6 +2473,11 @@ export function MultiplayerGame() {
             )}
 
             {/* Action Phase */}
+            {genieActive && (
+              <p className="mx-4 mt-2 rounded-lg border border-amber-400/60 bg-amber-500/15 px-4 py-2 text-center text-sm text-amber-200" data-testid="genie-banner">
+                精靈：請點場上發光的牌處理結算效果，處理完才能繼續行動
+              </p>
+            )}
             {gameRoom.status === 'ACTION' && (
               <ActionPhaseUI
                 playersFieldData={playersFieldData}
@@ -2480,6 +2493,8 @@ export function MultiplayerGame() {
                 onCardReturn={handleReturnCard}
                 onCardDiscard={handleDiscardFieldCard}
                 canTameCard={() => true}
+                pendingResolutionCards={pendingResolutionCards}
+                onResolutionCardClick={(_playerId, cardId) => handleFieldCardClickInResolution(cardId)}
                 onCurrentCardMoveToHand={handleMoveCurrentDrawnCardToHand}
                 onCurrentCardSell={handleSellCurrentDrawnCard}
                 onCurrentTurnCardClick={(_playerId, _cardId) => {

@@ -170,4 +170,53 @@ describe('結算時選擇的結算效果', () => {
     await service.processResolutionCard(gameId, 'p0', a008, true, { cardIds: [w008] })
     expect((await readPlayer(gameId, 'p0')).stones.THREE).toBe(1)
   })
+
+  it('CHOICE-11 W011 指定對手棄掉場上 1 張龍屬性牌並得 7 分；場上沒有龍時不能召喚', async () => {
+    const lonely = await arrangeSummon([], ['W011'], { ONE: 1, THREE: 1 })
+    await arrange(lonely.gameId, { 'players/p1/field': null })
+    await expect(service.tameCard(lonely.gameId, 'p0', lonely.hand[0])).rejects.toThrow('無法完整執行')
+
+    const { gameId, hand: [w011] } = await arrangeSummon([], ['W011'], { ONE: 1, THREE: 1 })
+    const dragon = await instanceOf(gameId, 'D002')
+    await arrange(gameId, { 'players/p1/field': [dragon], [`cards/${dragon}/location`]: 'FIELD', [`cards/${dragon}/ownerId`]: 'p1' })
+    const { score } = await readPlayer(gameId, 'p0')
+    await expect(service.tameCard(gameId, 'p0', w011, undefined, { [w011]: { cardIds: [w011] } })).rejects.toThrow('不符合效果條件')
+
+    await service.tameCard(gameId, 'p0', w011, undefined, { [w011]: { cardIds: [dragon] } })
+    expect((await readPlayer(gameId, 'p0')).score).toBe(score + 7)
+    expect((await readPlayer(gameId, 'p1')).field ?? []).toEqual([])
+    const { cards, discardIds } = await readCards(gameId)
+    expect([discardIds, cards[dragon].location]).toEqual([expect.arrayContaining([dragon]), 'DISCARD'])
+  })
+
+  it('CHOICE-12 A005 召喚後在行動階段發動場上 W008 的結算效果，處理完前不能結束回合', async () => {
+    const { gameId, field: [w008], hand: [a005] } = await arrangeSummon(['W008'], ['A005'], { ONE: 1, THREE: 1 })
+    await service.tameCard(gameId, 'p0', a005)
+    const game = await readGame(gameId)
+    expect(game.status).toBe('ACTION')
+    expect(game.resolutionState?.genie?.playerId).toBe('p0')
+    expect(game.resolutionState?.pendingCards?.p0).toEqual([w008])
+    await expect(service.passTurn(gameId, 'p0')).rejects.toThrow('精靈')
+
+    await service.processResolutionCard(gameId, 'p0', w008, true)
+    expect((await readPlayer(gameId, 'p0')).stones.THREE).toBe(1)
+    expect((await readGame(gameId)).resolutionState?.genie).toBeUndefined()
+    await service.passTurn(gameId, 'p0')
+  })
+
+  it('CHOICE-13 A005 場上沒有可發動的結算效果時直接結束，不留待處理', async () => {
+    const { gameId, hand: [a005] } = await arrangeSummon([], ['A005'], { ONE: 1, THREE: 1 })
+    await service.tameCard(gameId, 'p0', a005)
+    expect((await readGame(gameId)).resolutionState?.genie).toBeUndefined()
+    await service.passTurn(gameId, 'p0')
+  })
+
+  it('CHOICE-14 D008 複製場上的 A005 時同樣發動 W008 的結算效果', async () => {
+    const { gameId, field: [w008, a005], hand: [d008] } = await arrangeSummon(['W008', 'A005'], ['D008'], { THREE: 1, SIX: 1 })
+    await service.tameCard(gameId, 'p0', d008, undefined, { [d008]: { cardIds: [a005] } })
+    expect((await readGame(gameId)).resolutionState?.pendingCards?.p0).toEqual([w008])
+    await service.processResolutionCard(gameId, 'p0', w008, true)
+    expect((await readPlayer(gameId, 'p0')).stones.THREE).toBe(1)
+    await service.passTurn(gameId, 'p0')
+  })
 })

@@ -22,7 +22,7 @@ export interface ChoiceEffectModalProps {
   onCancel: () => void
 }
 
-const SOURCE_TEXT = { hand: '手牌', field: '場上', discard: '棄牌堆' } as const
+const SOURCE_TEXT = { hand: '手牌', field: '場上', discard: '棄牌堆', players: '任一位玩家場上' } as const
 
 function promptText(prompt: ChoicePrompt): string {
   switch (prompt.kind) {
@@ -84,6 +84,9 @@ function ChoiceSteps({ request, playerNameOf, onConfirm, onCancel }: ChoiceEffec
             <span className="flex flex-col items-center gap-1 p-1">
               <img src={getCardImagePath(card.cardId)} alt={card.name} className="w-20 h-[120px] rounded object-cover" />
               <span className="text-xs text-slate-200">{card.name}</span>
+              {prompt.source === 'players' && (
+                <span className="text-[11px] text-slate-400">{card.ownerId ? playerNameOf(card.ownerId) : '自己'}</span>
+              )}
             </span>
           ),
         }))

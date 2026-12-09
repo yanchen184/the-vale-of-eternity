@@ -12,13 +12,16 @@ import {
   RECOVER_CARD_IDS, SUMMON_TRIGGER_CARD_IDS, UNIMPLEMENTED_EFFECTS,
   type ScoringCard, type ScoringPlayer,
 } from '@/lib/card-scoring'
-import { CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS } from '@/lib/choice-effects'
+import { CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, GENIE_CARD_ID } from '@/lib/choice-effects'
 import { freeSummonEffect } from '@/lib/free-summon'
 import { BASE_STONE_LIMIT, countStones, effectiveSummonCost, stoneLimit } from '@/lib/card-rules'
 
-/** auto：伺服器自動結算；choice：玩家選擇後結算；free：免費召喚；recover：收回手牌 */
+/**
+ * auto：伺服器自動結算；choice：玩家選擇後結算；auto+choice：分數自動結算、棄牌由玩家選擇；
+ * activateAll：發動場上所有結算效果；free：免費召喚；recover：收回手牌
+ */
 interface RuleRow {
-  instant?: 'auto' | 'choice' | 'free' | 'none'
+  instant?: 'auto' | 'choice' | 'auto+choice' | 'activateAll' | 'free' | 'none'
   active?: 'auto' | 'choice' | 'recover'
   /** 場上永久效果：limit 石頭上限、value 石頭價值、cost 召喚費用、summon 每次召喚觸發 */
   permanent?: 'limit' | 'value' | 'cost' | 'summon'
@@ -52,7 +55,7 @@ const MATRIX: Readonly<Record<string, RuleRow>> = {
   W008: { active: 'auto' },
   W009: { instant: 'auto' },
   W010: { instant: 'choice' },
-  W011: { instant: 'auto', pending: true },
+  W011: { instant: 'auto+choice' },
   W012: { permanent: 'summon' },
   W013: { instant: 'auto', permanent: 'value' },
   W014: { active: 'auto' },
@@ -76,7 +79,7 @@ const MATRIX: Readonly<Record<string, RuleRow>> = {
   A002: { instant: 'auto', permanent: 'cost' },
   A003: { instant: 'auto' },
   A004: { instant: 'auto' },
-  A005: { instant: 'none', pending: true },
+  A005: { instant: 'activateAll' },
   A006: { instant: 'auto', permanent: 'cost' },
   A007: { instant: 'auto', permanent: 'summon' },
   A008: { active: 'choice' },
@@ -89,10 +92,10 @@ const MATRIX: Readonly<Record<string, RuleRow>> = {
   A015: { instant: 'auto', active: 'recover' },
   D001: { instant: 'free' },
   D002: { instant: 'auto' },
-  D003: { instant: 'auto', pending: true },
-  D004: { instant: 'auto', pending: true },
-  D005: { instant: 'auto', pending: true },
-  D006: { instant: 'auto', pending: true },
+  D003: { instant: 'auto+choice' },
+  D004: { instant: 'auto+choice' },
+  D005: { instant: 'auto+choice' },
+  D006: { instant: 'auto+choice' },
   D007: { instant: 'choice' },
   D008: { instant: 'choice' },
   D009: { instant: 'auto' },
@@ -121,8 +124,9 @@ describe('L3 規則矩陣：70 張牌每個時機都有處理方式', () => {
 
   it('即時效果：自動、選擇、免費召喚三種各自對到程式清單', () => {
     expect(ids(r => r.instant !== undefined)).toEqual(sorted(INSTANT_EFFECT_CARD_IDS))
-    expect(ids(r => r.instant === 'auto')).toEqual(sorted(AUTO_INSTANT_CARD_IDS))
-    expect(ids(r => r.instant === 'choice')).toEqual(sorted(CHOICE_INSTANT_CARD_IDS))
+    expect(ids(r => r.instant === 'auto' || r.instant === 'auto+choice')).toEqual(sorted(AUTO_INSTANT_CARD_IDS))
+    expect(ids(r => r.instant === 'choice' || r.instant === 'auto+choice')).toEqual(sorted(CHOICE_INSTANT_CARD_IDS))
+    expect(ids(r => r.instant === 'activateAll')).toEqual([GENIE_CARD_ID])
     expect(ids(r => r.instant === 'free')).toEqual(BASE_CARDS.filter(c => freeSummonEffect(c)).map(c => c.id).sort())
   })
 

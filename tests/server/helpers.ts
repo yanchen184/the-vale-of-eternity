@@ -101,7 +101,9 @@ export function firstChoice(cardId: string, ctx: ChoiceContext | null): EffectCh
   if (!prompt) return undefined
   switch (prompt.kind) {
     case 'cards': {
-      const cardIds = prompt.targets.slice(0, prompt.min).map(c => c.instanceId)
+      // 獵人優先棄對手的牌
+      const targets = prompt.source === 'players' ? [...prompt.targets].sort((x, y) => Number(!x.ownerId) - Number(!y.ownerId)) : prompt.targets
+      const cardIds = targets.slice(0, prompt.min).map(c => c.instanceId)
       if (!COPY_CARD_IDS.includes(cardId) || cardIds.length === 0) return { cardIds }
       const copy = copiedChoicePrompt(cardId, ctx, cardIds[0]) && firstChoice(
         ctx.field.find(c => c.instanceId === cardIds[0])!.cardId, ctx)

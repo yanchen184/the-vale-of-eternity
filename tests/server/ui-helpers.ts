@@ -24,7 +24,7 @@ export interface LiveRoom {
   passedPlayerIds?: string[]
   players: Record<string, { name: string; score: number; field?: string[]; hand?: string[]; currentDrawnCards?: string[]; stones?: Record<string, number> }>
   cards: Record<string, { cost: number; cardId: string }>
-  resolutionState?: { pendingCards?: Record<string, string[]>; processedCards?: Record<string, string[]> }
+  resolutionState?: { pendingCards?: Record<string, string[]>; processedCards?: Record<string, string[]>; genie?: { playerId: string } }
 }
 
 export const PLAYER_NAMES = ['甲', '乙', '丙', '丁']
@@ -292,7 +292,10 @@ export async function actionTurn(page: Page, request: APIRequestContext, gameId:
   const hand = me.hand ?? []
   const field = me.field ?? []
   const choiceOf = choiceLookupOf(room)
-  const instantOk: InstantCheck = (id, zones) => instantChoiceAvailable(id, zones, choiceOf)
+  const others = Object.entries(room.players)
+    .filter(([pid]) => pid !== playerId)
+    .map(([pid, p]) => ({ playerId: pid, field: p.field ?? [] }))
+  const instantOk: InstantCheck = (id, zones) => instantChoiceAvailable(id, { ...zones, others }, choiceOf)
   const affordable = hand.find(id =>
     !CARDS_LEAVING_FIELD_ON_SUMMON.includes(room.cards[id].cardId) &&
     room.cards[id].cost <= coinValue(me.stones) &&
@@ -307,6 +310,9 @@ export async function actionTurn(page: Page, request: APIRequestContext, gameId:
     await expect.poll(async () => (await fetchRoom(request, gameId)).players[playerId].hand ?? []).not.toContain(affordable)
     summoned = 1
     await closeScoreModal(page)
+    if ((await fetchRoom(request, gameId)).resolutionState?.genie?.playerId === playerId) {
+      for (let i = 0; i < 20 && (await processNextResolutionCard(page, request, gameId, playerId)); i++);
+    }
   }
   await discardExcess(page, request, gameId, playerId)
   await page.getByTitle('結束你的回合').click()
@@ -326,7 +332,11 @@ export async function processNextResolutionCard(page: Page, request: APIRequestC
   await page.getByTestId(`player-field-${playerId}`).getByTestId(`card-compact-${id}`).click()
   await page.getByTestId('resolution-confirm-button').click()
   if (CHOICE_ACTIVE_CARD_IDS.includes(room.cards[id].cardId)) await resolveChoice(page)
-  await expect.poll(async () => (await fetchRoom(request, gameId)).resolutionState?.processedCards?.[playerId] ?? []).toContain(id)
+  // 精靈的待處理效果處理完時 resolutionState 會清掉
+  await expect.poll(async () => {
+    const state = (await fetchRoom(request, gameId)).resolutionState
+    return !state || (state.processedCards?.[playerId] ?? []).includes(id)
+  }).toBe(true)
   await closeScoreModal(page)
   return true
 }
