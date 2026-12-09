@@ -13,7 +13,6 @@ import type { CardEffect } from '@/types/cards'
 import { EffectType, EffectTrigger, StoneType, CardLocation, Element } from '@/types/cards'
 import type { PlayerState, StonePool, CardInstanceData } from './multiplayer-game'
 // Reserved for future effect validation
-// import { isEffectFullyImplemented } from '@/utils/effect-implementation-status'
 
 // ============================================
 // TYPES

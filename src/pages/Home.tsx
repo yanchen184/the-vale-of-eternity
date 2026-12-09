@@ -439,7 +439,7 @@ export function Home() {
             />
             <div>
               <span className="text-slate-200 font-medium">使用擴充包</span>
-              <p className="text-sm text-slate-500">新增 28 張額外卡片</p>
+              <p className="text-sm text-slate-500">加入神器；牌庫僅基本版，擴充卡尚未開放</p>
             </div>
           </label>
         </div>
