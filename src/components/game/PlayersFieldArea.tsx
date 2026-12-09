@@ -136,15 +136,15 @@ const PlayerFieldSection = memo(function PlayerFieldSection({
 
   // Handle field card click - check for resolution phase first
   const handleFieldCardClick = useCallback((cardId: string) => {
-    // In RESOLUTION phase, prioritize resolution card handling
-    if (phase === 'RESOLUTION' && pendingResolutionCards?.includes(cardId)) {
+    // 待處理結算效果的牌（結算階段，或行動階段精靈發動時）優先處理結算效果
+    if (pendingResolutionCards?.includes(cardId)) {
       console.log('[PlayerFieldSection] Resolution card clicked:', cardId)
       onResolutionCardClick?.(cardId)
       return
     }
     // Otherwise, use normal card click handler
     onCardClick?.(cardId)
-  }, [phase, pendingResolutionCards, onResolutionCardClick, onCardClick])
+  }, [pendingResolutionCards, onResolutionCardClick, onCardClick])
 
   // Check if a card has pending resolution effect
   const hasPendingResolution = useCallback((cardId: string): boolean => {

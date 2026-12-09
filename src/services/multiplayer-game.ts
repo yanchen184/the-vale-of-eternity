@@ -20,7 +20,7 @@ import { rankFinalStandings, type FinalRankingInput, type FinalStanding } from '
 import { drawCards, locationUpdatesForDraw, shouldEndGame } from './round-transition'
 import { canActivate, instantEffect, summonTriggers, activeEffect, RECOVER_CARD_IDS, type ScoringCard, type ScoringPlayer, type EffectOutcome } from '@/lib/card-scoring'
 import {
-  CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, choiceEffectAvailable, instantChoiceAvailable, normalizeChoice, normalizeChoices,
+  CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, GENIE_CARD_ID, choiceEffectAvailable, instantChoiceAvailable, normalizeChoice, normalizeChoices,
   resolveChoiceEffect, zoneChoiceContext, type ChoiceCardLookup, type ChoiceContext, type ChoiceResult, type EffectChoice,
 } from '@/lib/choice-effects'
 
@@ -230,6 +230,8 @@ export interface GameRoom {
     pendingCards: { [playerId: string]: string[] }
     /** Card instance IDs that have been processed (player chose yes/no), per player */
     processedCards: { [playerId: string]: string[] }
+    /** 行動階段召喚精靈（或熾焰龍複製精靈）後，該玩家要先處理完的結算效果 */
+    genie?: { playerId: string; sourceId: string }
   }
 
   // UI state synchronization
@@ -504,9 +506,10 @@ export function playerChoiceContext(
 ): ChoiceContext | null {
   const player = game.players?.[playerId]
   if (!player) return null
+  const others = otherPlayerFields(game, playerId)
   return zoneChoiceContext(
     selfId,
-    { hand: zones?.hand ?? idsOf(player.hand), field: zones?.field ?? idsOf(player.field), discard: idsOf(game.discardIds) },
+    { hand: zones?.hand ?? idsOf(player.hand), field: zones?.field ?? idsOf(player.field), discard: idsOf(game.discardIds), others },
     choiceCardLookup(game.cards),
     {
       stones: player.stones ?? {},
@@ -516,6 +519,13 @@ export function playerChoiceContext(
         .map(pid => ({ playerId: pid, score: game.players?.[pid]?.score || 0 })),
     }
   )
+}
+
+/** 其他玩家場上的牌實例 ID。 */
+export function otherPlayerFields(game: ChoiceGameState, playerId: string): { playerId: string; field: string[] }[] {
+  return idsOf(game.playerIds)
+    .filter(pid => pid !== playerId && game.players?.[pid])
+    .map(pid => ({ playerId: pid, field: idsOf(game.players?.[pid]?.field) }))
 }
 
 function choiceContextOf(game: ResolutionEntryGame, playerId: string, selfId: string): ChoiceContext {
@@ -550,6 +560,12 @@ function applyChoiceResult(
     player.field = (Array.isArray(player.field) ? player.field : []).filter(id => !result.discardFromField.includes(id))
     discardCards(game, result.discardFromField)
   }
+  const victim = result.discardFromPlayer ? game.players?.[result.discardFromPlayer.playerId] : undefined
+  if (result.discardFromPlayer && victim) {
+    const ids = result.discardFromPlayer.cardIds
+    victim.field = (Array.isArray(victim.field) ? victim.field : []).filter(id => !ids.includes(id))
+    discardCards(game, ids)
+  }
   for (const id of result.recoverFromField) moveFieldCard(game, player, playerId, id, 'HAND')
   if (result.takeFromDiscard.length > 0) {
     game.discardIds = (Array.isArray(game.discardIds) ? game.discardIds : []).filter(id => !result.takeFromDiscard.includes(id))
@@ -570,6 +586,36 @@ function applyChoiceResult(
     }]
   }
   applyEffectOutcome(game, player, playerId, cardInstanceId, result.outcome, kind)
+  if (result.activateAll) startGenie(game, player, playerId, cardInstanceId)
+}
+
+/**
+ * 精靈：行動階段發動該玩家場上所有能發動的結算效果。沒有能發動的效果時不留狀態；
+ * 有的話列為待處理，處理完前不能做其他行動。
+ */
+function startGenie(game: ResolutionEntryGame, player: PlayerState, playerId: string, sourceId: string): void {
+  if (game.status !== 'ACTION') return
+  const pending = pendingResolutionCardIds(game, player, playerId)
+  if (pending.length === 0) return
+  for (const id of pending) {
+    const card = game.cards?.[id]
+    if (card) game.cards![id] = { ...card, hasActivatedEffect: false }
+  }
+  game.resolutionState = {
+    pendingCards: { [playerId]: pending },
+    processedCards: { [playerId]: [] },
+    genie: { playerId, sourceId },
+  }
+}
+
+/** 精靈的待處理效果都處理完（或已無法發動）時結束。 */
+function finishGenieIfDone(game: ResolutionEntryGame, player: PlayerState, playerId: string): void {
+  const state = game.resolutionState
+  if (!state?.genie) return
+  refreshPendingResolution(game, player, playerId)
+  const pending = state.pendingCards?.[playerId] ?? []
+  const processed = state.processedCards?.[playerId] ?? []
+  if (pending.every(id => processed.includes(id))) delete game.resolutionState
 }
 
 function scoringCardOf(card: CardInstanceData): ScoringCard {
@@ -713,6 +759,10 @@ function applySummonEffects(
       applyEffectOutcome(game, player, playerId, id, instant, 'summon')
       applied = true
     }
+    if (stillOnField && cardId === GENIE_CARD_ID) {
+      startGenie(game, player, playerId, id)
+      applied = true
+    }
     if (applied && cards[id]?.location === CardLocation.FIELD) {
       cards[id] = { ...cards[id], summonEffectApplied: true }
     }
@@ -822,6 +872,9 @@ function currentActingPlayer(game: ResolutionEntryGame, playerId: string): Playe
   if (!player) {
     throw new Error('Player not found')
   }
+  if (game.status === 'ACTION' && game.resolutionState?.genie?.playerId === playerId) {
+    throw new Error('請先處理精靈發動的結算效果')
+  }
   return player
 }
 
@@ -879,7 +932,7 @@ function applyTame(
     maxFieldSize,
     id => freeSummonCardOf(cards[id]),
     freeSummon,
-    (id, zones) => instantChoiceAvailable(id, zones, choiceCardLookup(cards))
+    (id, zones) => instantChoiceAvailable(id, { ...zones, others: otherPlayerFields(game, playerId) }, choiceCardLookup(cards))
   )
 
   player.hand = [...outcome.hand]
@@ -999,7 +1052,8 @@ function applyResolutionCard(
   rawChoice?: unknown
 ): void {
   const choice = normalizeChoice(rawChoice)
-  if (game.status !== 'RESOLUTION') {
+  const genie = game.status === 'ACTION' && game.resolutionState?.genie?.playerId === playerId
+  if (game.status !== 'RESOLUTION' && !genie) {
     throw new Error('Not in resolution phase')
   }
   if (game.playerIds[game.currentPlayerIndex] !== playerId) {
@@ -1017,14 +1071,14 @@ function applyResolutionCard(
     throw new Error('Card already processed')
   }
   game.updatedAt = Date.now()
-  if (!activate) return
+  if (!activate && !genie) return
 
   const player = game.players?.[playerId]
   const card = game.cards?.[cardInstanceId]
   if (!player || !card) {
     throw new Error('Card not found')
   }
-  if (RECOVER_CARD_IDS.includes(card.cardId)) {
+  if (activate && RECOVER_CARD_IDS.includes(card.cardId)) {
     const field = player.field ?? []
     if (!field.includes(cardInstanceId)) {
       throw new Error('Card not found on field')
@@ -1032,7 +1086,7 @@ function applyResolutionCard(
     player.field = field.filter(id => id !== cardInstanceId)
     player.hand = [...(player.hand ?? []), cardInstanceId]
     game.cards![cardInstanceId] = { ...card, location: CardLocation.HAND }
-  } else {
+  } else if (activate) {
     activateResolutionCard(game, player, playerId, cardInstanceId, choice)
   }
 
@@ -1041,6 +1095,7 @@ function applyResolutionCard(
     [playerId]: [...processed, cardInstanceId],
   }
   refreshPendingResolution(game, player, playerId)
+  finishGenieIfDone(game, player, playerId)
 }
 
 // ============================================

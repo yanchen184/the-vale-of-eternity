@@ -246,3 +246,66 @@ describe('以 instanceId 組 context', () => {
     expect(instantChoiceAvailable('f1', { hand: [], field: ['f1'] }, cardOf)).toBe(true)
   })
 })
+
+describe('獵人：指定玩家棄掉場上 1 張指定屬性的牌', () => {
+  const hunters: Record<string, Element> = {
+    W011: Element.DRAGON, D003: Element.WATER, D004: Element.FIRE, D005: Element.WIND, D006: Element.EARTH,
+  }
+  const own = (instanceId: string, element: Element) => card(instanceId, 'X100', element, 1)
+  const theirs = (instanceId: string, element: Element, ownerId: string): ChoiceCard =>
+    ({ ...card(instanceId, 'X200', element, 2), ownerId })
+
+  it('五張獵人都是選擇型即時效果', () => {
+    for (const id of Object.keys(hunters)) expect(CHOICE_INSTANT_CARD_IDS).toContain(id)
+  })
+
+  it('可選自己與所有對手場上符合屬性的牌；選對手的牌時由該玩家棄掉', () => {
+    for (const [id, element] of Object.entries(hunters)) {
+      const self = card('self', id, Element.WATER, 9)
+      const mine = own('m1', element)
+      const other = element === Element.FIRE ? Element.EARTH : Element.FIRE
+      const p1Card = theirs('p1c', element, 'p1')
+      const c = ctx({
+        self,
+        field: [self, mine, own('m2', other)],
+        opponents: [
+          { playerId: 'p1', score: 0, field: [p1Card, theirs('p1x', other, 'p1')] },
+          { playerId: 'p2', score: 0, field: [] },
+        ],
+      })
+      expect(choicePrompt(id, c)).toMatchObject({ kind: 'cards', source: 'players', min: 1, max: 1, targets: [mine, p1Card] })
+      const theirsResult = resolveChoiceEffect(id, c, { cardIds: ['p1c'] })
+      expect([theirsResult.discardFromPlayer, theirsResult.discardFromField]).toEqual([{ playerId: 'p1', cardIds: ['p1c'] }, []])
+      const ownResult = resolveChoiceEffect(id, c, { cardIds: ['m1'] })
+      expect([ownResult.discardFromPlayer, ownResult.discardFromField]).toEqual([undefined, ['m1']])
+      expect(() => resolveChoiceEffect(id, c, { cardIds: ['p1x'] })).toThrow('不符合效果條件')
+      expect(() => resolveChoiceEffect(id, c, {})).toThrow('請選擇 1 張牌')
+    }
+  })
+
+  it('所有玩家場上都沒有符合屬性的牌時不能召喚', () => {
+    const self = card('self', 'W011', Element.WATER, 9)
+    const c = ctx({ self, field: [self], opponents: [{ playerId: 'p1', score: 0, field: [theirs('x', Element.FIRE, 'p1')] }] })
+    expect(choiceEffectAvailable('W011', c)).toBe(false)
+  })
+
+  it('instantChoiceAvailable 會看其他玩家場上的牌', () => {
+    const cards: Record<string, ChoiceCard> = {
+      w11: card('w11', 'W011', Element.WATER, 9),
+      d1: card('d1', 'D002', Element.DRAGON, 7),
+    }
+    const cardOf = (id: string) => cards[id]
+    expect(instantChoiceAvailable('w11', { hand: [], field: ['w11'] }, cardOf)).toBe(false)
+    expect(instantChoiceAvailable('w11', { hand: [], field: ['w11'], others: [{ playerId: 'p1', field: ['d1'] }] }, cardOf)).toBe(true)
+  })
+})
+
+describe('精靈 A005：召喚時發動場上所有結算效果', () => {
+  it('不是選擇型效果，焦炎龍可以複製', () => {
+    const scorch = card('self', 'D008', Element.DRAGON, 9)
+    const genie = card('a5', 'A005', Element.WIND, 4)
+    const c = ctx({ self: scorch, field: [scorch, genie] })
+    expect(choicePrompt('D008', c)).toMatchObject({ targets: [genie] })
+    expect(resolveChoiceEffect('D008', c, { cardIds: ['a5'] }).activateAll).toBe(true)
+  })
+})

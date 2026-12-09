@@ -202,14 +202,7 @@ export const INSTANT_EFFECT_CARD_IDS: readonly string[] = [
 ]
 
 /** 目前不自動結算的效果；需要選擇的效果見 src/lib/choice-effects.ts。 */
-export const UNIMPLEMENTED_EFFECTS: Readonly<Record<string, string>> = {
-  W011: '利維坦：指定玩家棄一張龍（+7 分已自動結算）',
-  A005: '精靈：發動所有可發動的結算效果',
-  D003: '餘燼：指定玩家棄一張水屬性牌（+7 分已自動結算）',
-  D004: '瑪麗娜：指定玩家棄一張火屬性牌（+7 分已自動結算）',
-  D005: '巨石：指定玩家棄一張風屬性牌（+8 分已自動結算）',
-  D006: '疾風：指定玩家棄一張土屬性牌（+8 分已自動結算）',
-}
+export const UNIMPLEMENTED_EFFECTS: Readonly<Record<string, string>> = {}
 
 /** 召喚後要結算的即時效果；沒有自動結算的即時效果時回傳 null。 */
 export function instantEffect(cardId: string, player: ScoringPlayer): EffectOutcome | null {

@@ -19,6 +19,15 @@ import {
 export interface ChoiceCard extends ScoringCard {
   instanceId: string
   name: string
+  /** 其他玩家場上的牌：該玩家的 id */
+  ownerId?: string
+}
+
+export interface ChoiceOpponent {
+  playerId: string
+  score: number
+  /** 該玩家場上的牌，獵人選棄牌目標用 */
+  field?: readonly ChoiceCard[]
 }
 
 export interface ChoiceContext {
@@ -30,7 +39,7 @@ export interface ChoiceContext {
   discard: readonly ChoiceCard[]
   stones: StoneCounts
   score: number
-  opponents: readonly { playerId: string; score: number }[]
+  opponents: readonly ChoiceOpponent[]
 }
 
 /** 玩家的選擇；各卡用到的欄位見 CHOICE_SPECS。 */
@@ -52,9 +61,14 @@ export interface ChoiceResult {
   /** 從棄牌堆拿回手牌 */
   takeFromDiscard: string[]
   steal?: { playerId: string; points: number }
+  /** 由其他玩家棄掉的場上牌 */
+  discardFromPlayer?: { playerId: string; cardIds: string[] }
+  /** 精靈 A005：發動場上所有可發動的結算效果 */
+  activateAll?: boolean
 }
 
-export type ChoiceSource = 'hand' | 'field' | 'discard'
+/** players：自己與所有對手的場上牌 */
+export type ChoiceSource = 'hand' | 'field' | 'discard' | 'players'
 
 /** 選牌類效果：從哪裡選、可選哪些、張數範圍。 */
 export interface CardChoiceSpec {
@@ -94,11 +108,20 @@ const scoringPlayerOf = (ctx: ChoiceContext): ScoringPlayer =>
   ({ field: ctx.field, handCount: ctx.hand.length, stones: ctx.stones, score: ctx.score })
 const opponentScores = (ctx: ChoiceContext) => ctx.opponents.map(o => o.score)
 
-/**
- * 焦炎龍不複製的即時效果：免費召喚（E001、D001）、精靈（A005）、指定玩家棄牌（W011、D003–D006）
- * 的效果尚未完整實作，焦炎龍本身不複製。
- */
-export const UNCOPYABLE_INSTANT_CARD_IDS: readonly string[] = ['E001', 'D001', 'A005', 'W011', 'D003', 'D004', 'D005', 'D006', 'D008']
+/** 精靈：召喚時發動場上所有可發動的結算效果 */
+export const GENIE_CARD_ID = 'A005'
+
+/** 獵人：分數之外，指定玩家棄掉場上 1 張該屬性的牌 */
+export const HUNTER_TARGET_ELEMENTS: Readonly<Record<string, Element>> = {
+  W011: Element.DRAGON,
+  D003: Element.WATER,
+  D004: Element.FIRE,
+  D005: Element.WIND,
+  D006: Element.EARTH,
+}
+
+/** 焦炎龍不複製的即時效果：免費召喚（E001、D001）、獵人（W011、D003–D006）、其他焦炎龍。 */
+export const UNCOPYABLE_INSTANT_CARD_IDS: readonly string[] = ['E001', 'D001', 'W011', 'D003', 'D004', 'D005', 'D006', 'D008']
 
 /** 高階精靈能複製的場上另一張牌的結算效果：要能由高階精靈完整執行，不複製另一張高階精靈。 */
 function copyableActive(card: ChoiceCard, ctx: ChoiceContext): boolean {
@@ -112,7 +135,7 @@ function copyableActive(card: ChoiceCard, ctx: ChoiceContext): boolean {
 function copyableInstant(card: ChoiceCard, ctx: ChoiceContext): boolean {
   if (!isOther(card, ctx) || UNCOPYABLE_INSTANT_CARD_IDS.includes(card.cardId)) return false
   if (CHOICE_INSTANT_CARD_IDS.includes(card.cardId)) return choiceEffectAvailable(card.cardId, ctx)
-  return AUTO_INSTANT_CARD_IDS.includes(card.cardId)
+  return card.cardId === GENIE_CARD_ID || AUTO_INSTANT_CARD_IDS.includes(card.cardId)
 }
 
 const hasUncopyableInstant = (ctx: ChoiceContext) =>
@@ -128,10 +151,13 @@ export const CARD_CHOICE_SPECS: Readonly<Record<string, CardChoiceSpec>> = {
   D007: { source: 'field', min: 1, max: 1, eligible: isOther },
   A008: { source: 'field', min: 1, max: 1, eligible: copyableActive },
   D008: { source: 'field', min: 1, max: 1, eligible: copyableInstant },
+  ...Object.fromEntries(Object.entries(HUNTER_TARGET_ELEMENTS).map(([id, element]) => [id, {
+    source: 'players', min: 1, max: 1, eligible: (card: ChoiceCard, ctx: ChoiceContext) => isOther(card, ctx) && card.element === element,
+  } satisfies CardChoiceSpec])),
 }
 
 /** 召喚時要玩家選擇的即時效果 */
-export const CHOICE_INSTANT_CARD_IDS: readonly string[] = ['W010', 'E005', 'E011', 'D007', 'D008']
+export const CHOICE_INSTANT_CARD_IDS: readonly string[] = ['W010', 'E005', 'E011', 'D007', 'D008', ...Object.keys(HUNTER_TARGET_ELEMENTS)]
 /** 結算時要玩家選擇的結算效果 */
 export const CHOICE_ACTIVE_CARD_IDS: readonly string[] = ['F013', 'F014', 'W007', 'E003', 'E007', 'E010', 'E012', 'A008']
 /** 複製別張牌效果的牌 */
@@ -148,7 +174,15 @@ function held(stones: StoneCounts, type: StoneType): number {
 }
 
 function cardsIn(source: ChoiceSource, ctx: ChoiceContext): readonly ChoiceCard[] {
-  return source === 'hand' ? ctx.hand : source === 'field' ? ctx.field : ctx.discard
+  switch (source) {
+    case 'hand': return ctx.hand
+    case 'field': return ctx.field
+    case 'discard': return ctx.discard
+    case 'players': return [
+      ...ctx.field,
+      ...ctx.opponents.flatMap(o => (o.field ?? []).map(card => ({ ...card, ownerId: o.playerId }))),
+    ]
+  }
 }
 
 /** 選牌類效果目前可選的牌 */
@@ -175,6 +209,8 @@ export interface ChoiceZones {
   hand: readonly string[]
   field: readonly string[]
   discard?: readonly string[]
+  /** 其他玩家場上的牌 */
+  others?: readonly { playerId: string; field: readonly string[] }[]
 }
 
 export type ChoiceCardLookup = (instanceId: string) => ChoiceCard | undefined
@@ -192,6 +228,8 @@ export function zoneChoiceContext(
     const card = cardOf(id)
     return card ? [card] : []
   })
+  const fieldOf = (playerId: string) => zones.others?.find(o => o.playerId === playerId)?.field
+  const opponents = rest.opponents ?? (zones.others ?? []).map(o => ({ playerId: o.playerId, score: 0 }))
   return {
     self,
     field: lookup(zones.field),
@@ -199,13 +237,16 @@ export function zoneChoiceContext(
     discard: lookup(zones.discard),
     stones: rest.stones ?? {},
     score: rest.score ?? 0,
-    opponents: rest.opponents ?? [],
+    opponents: opponents.map(o => {
+      const field = fieldOf(o.playerId)
+      return field ? { ...o, field: lookup(field) } : o
+    }),
   }
 }
 
 /**
  * 召喚到場上的 selfId 的選擇型即時效果能否完成；不是選擇型即時效果時回傳 true。
- * 這類效果的條件只跟手牌與場上有關，zones 為召喚後的狀態。
+ * 這類效果的條件只跟手牌與各玩家場上有關，zones 為召喚後的狀態。
  */
 export function instantChoiceAvailable(selfId: string, zones: ChoiceZones, cardOf: ChoiceCardLookup): boolean {
   const self = cardOf(selfId)
@@ -218,7 +259,7 @@ export function instantChoiceAvailable(selfId: string, zones: ChoiceZones, cardO
 export type ChoicePrompt =
   | { kind: 'cards'; source: ChoiceSource; targets: ChoiceCard[]; min: number; max: number }
   | { kind: 'option'; options: string[]; count: 1 | 2 }
-  | { kind: 'player'; players: { playerId: string; score: number }[] }
+  | { kind: 'player'; players: ChoiceOpponent[] }
 
 export function choicePrompt(cardId: string, ctx: ChoiceContext): ChoicePrompt | null {
   if (!choiceEffectAvailable(cardId, ctx)) return null
@@ -394,6 +435,9 @@ function resolveCopy(cardId: string, ctx: ChoiceContext, choice: EffectChoice): 
     return withLeadingDetail(resolveChoiceEffect(target.cardId, ctx, choice.copy), label)
   }
   if (choice.copy) throw new Error('這個效果不需要再選擇')
+  if (target.cardId === GENIE_CARD_ID) {
+    return { ...withLeadingDetail(b.build(), `${label}：發動場上所有可發動的結算效果`), activateAll: true }
+  }
   if (cardId === 'A008' && RECOVER_CARD_IDS.includes(target.cardId)) {
     return b.move('recoverFromField', [ctx.self.instanceId], `${label}：收回${ctx.self.name}`).build()
   }
@@ -471,6 +515,22 @@ export function resolveChoiceEffect(cardId: string, ctx: ChoiceContext, choice: 
     case 'A008':
     case 'D008':
       return resolveCopy(cardId, ctx, c)
+    case 'W011':
+    case 'D003':
+    case 'D004':
+    case 'D005':
+    case 'D006': {
+      const [target] = pickCards(cardId, ctx, c)
+      if (!target.ownerId) {
+        return b.move('discardFromField', [target.instanceId], `棄掉自己場上的 ${target.name}`).build()
+      }
+      const result = b.build()
+      return {
+        ...result,
+        discardFromPlayer: { playerId: target.ownerId, cardIds: [target.instanceId] },
+        outcome: { ...result.outcome, details: [...result.outcome.details, `對手棄掉場上的 ${target.name}`] },
+      }
+    }
     default:
       throw new Error('這張牌沒有需要選擇的效果')
   }
