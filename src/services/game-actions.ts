@@ -15,6 +15,7 @@ const own = { player: 1, room: true } as const
 export const GAME_ACTIONS = {
   createRoom: { player: 0, room: false, name: 1 },
   joinRoom: { player: 1, room: false, name: 2 },
+  requestRematch: { player: 1, room: true, name: 2 },
   startGame: own,
   selectCardInHunting: own,
   toggleCardSelection: own,

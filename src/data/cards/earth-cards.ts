@@ -57,7 +57,7 @@ export const EARTH_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.STEAL_STONES,
-        trigger: EffectTrigger.ON_TAME,
+        trigger: EffectTrigger.ON_SCORE,
         stones: [{ type: StoneType.ONE, amount: 1 }],
         description: 'Steal 1 from any opponent.',
         descriptionTw: '從任意對手偷取 1 個 1 點石頭。',
@@ -84,7 +84,7 @@ export const EARTH_CARDS: readonly CardTemplate[] = [
       },
       {
         type: EffectType.RECOVER_CARD,
-        trigger: EffectTrigger.PERMANENT,
+        trigger: EffectTrigger.ON_SCORE,
         description: 'Recover.',
         descriptionTw: '可被回收。',
       },
@@ -151,7 +151,7 @@ export const EARTH_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.EXCHANGE_STONES,
-        trigger: EffectTrigger.ON_TAME,
+        trigger: EffectTrigger.ON_SCORE,
         stones: [
           { type: StoneType.ONE, amount: -1 },
           { type: StoneType.ONE, amount: -1 },
@@ -179,7 +179,7 @@ export const EARTH_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.CONDITIONAL_EARN,
-        trigger: EffectTrigger.ON_TAME,
+        trigger: EffectTrigger.ON_SCORE,
         stones: [{ type: StoneType.ONE, amount: 1 }],
         description: 'If you have 6, earn 1.',
         descriptionTw: '如果你有 6 點石頭，獲得 1 個 1 點石頭。',
@@ -203,7 +203,7 @@ export const EARTH_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.CONDITIONAL_EARN,
-        trigger: EffectTrigger.ON_TAME,
+        trigger: EffectTrigger.ON_SCORE,
         stones: [{ type: StoneType.ONE, amount: 1 }],
         description: 'If any opponent has more points than you, earn 1. Otherwise lose 1.',
         descriptionTw: '如果任意對手分數比你高，獲得 1 個 1 點石頭；否則失去 1 個 1 點石頭。',
@@ -223,7 +223,7 @@ export const EARTH_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.DISCARD_FROM_HAND,
-        trigger: EffectTrigger.ON_TAME,
+        trigger: EffectTrigger.ON_SCORE,
         stones: [{ type: StoneType.SIX, amount: 1 }],
         description: 'Discard a card from your hand, then earn 6.',
         descriptionTw: '棄掉 1 張手牌，然後獲得 1 個 6 點石頭。',
@@ -271,7 +271,7 @@ export const EARTH_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.RECOVER_CARD,
-        trigger: EffectTrigger.ON_TAME,
+        trigger: EffectTrigger.ON_SCORE,
         targetElement: Element.EARTH,
         description: 'Choose any EARTH card from discard pile. Add it into your hand.',
         descriptionTw: '從棄牌堆選擇任意 1 張土卡加入手牌。',

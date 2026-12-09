@@ -72,6 +72,25 @@
 - **WHEN** 3 次讀取都失敗，且畫面上沒有玩家資料
 - **THEN** 視窗顯示「無法取得最終分數，請重試。」、失敗原因與「重新取得分數」按鈕
 
+### Requirement: 再來一局
+
+多人對局結束後，「遊戲結束」視窗 SHALL 提供「再來一局」按鈕（`rematch-btn`，單人模式不顯示）。第一個按的玩家以同樣人數與擴充設定開新房並成為房主，舊房記下新房（`rematch`），其他玩家的按鈕改為「加入再來一局」，按下加入同一間新房；伺服器只接受舊房成員、且舊房已結束（`src/services/multiplayer-game.ts` 的 `requestRematch`）。
+
+#### Scenario: 開新房與加入
+
+- **WHEN** 已結束的 3 人擴充局中，一位玩家按「再來一局」，另一位接著按
+- **THEN** 新房為等待中、房主是第一位、成員依序是兩人、3 人、擴充；重按回到同一間（RM-2）
+
+#### Scenario: 還沒結束或不是成員
+
+- **WHEN** 對局還沒結束時要求再來一局，或非成員要求
+- **THEN** 分別回「遊戲還沒結束」「不是這個房間的玩家」（RM-1、RM-3）
+
+#### Scenario: 從畫面再來一局
+
+- **WHEN** 結束畫面上第二位玩家按「再來一局」
+- **THEN** 進入新房的等待畫面，房主的按鈕變成「加入再來一局」（TOUR-desktop、TOUR-mobile）
+
 ## Evidence and limits
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
@@ -91,5 +110,8 @@
 | 結束後進入最終計分 | — | `src/lib/__tests__/final-standings-loader.test.ts` | 平手且結算讀取一直沒回應：改用本機資料，仍是兩位第 1 名並附錯誤原因 | 已驗 |
 | 結束後進入最終計分 | — | `src/lib/__tests__/final-standings-loader.test.ts` | 結算讀取失敗且本機沒有玩家資料：丟出錯誤 | 已驗 |
 | 結束後進入最終計分 | UI-7 | `tests/server/current-state.ui.ts` | UI-7 兩人只靠畫面打完一局（第 10 回合或 60 分結束），結束畫面的名次與分數對得上資料庫 | 已驗 |
+| 再來一局 | RM-1 | `tests/server/rematch.test.ts` | RM-1 對局還沒結束不能再來一局 | 已驗 |
+| 再來一局 | RM-2 | `tests/server/rematch.test.ts` | RM-2 第一位開新房，其他人加入同一間，人數與擴充設定沿用 | 已驗 |
+| 再來一局 | RM-3 | `tests/server/rematch.test.ts` | RM-3 非成員不能再來一局 | 已驗 |
 
 - 原版同分規則的第二層（場上牌數相同後）以並列處理，規則書未寫更細的判定。

@@ -321,7 +321,7 @@ export const FIRE_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.RECOVER_CARD,
-        trigger: EffectTrigger.PERMANENT,
+        trigger: EffectTrigger.ON_SCORE,
         value: 2,
         description:
           'Recover one of your cards with instant effect and a written cost of 2 or less.',
@@ -342,7 +342,7 @@ export const FIRE_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.RECOVER_CARD,
-        trigger: EffectTrigger.PERMANENT,
+        trigger: EffectTrigger.ON_SCORE,
         value: 6,
         description: 'Recover one of your 6 cards with instant effect.',
         descriptionTw: '回收 1 張你場上 6 分且有即時效果的卡。',
