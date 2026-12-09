@@ -1,4 +1,4 @@
-/** 桌機 1440 與手機 390 走完整流程並截圖：首頁 → 建房 → 等待 → 狩獵 → 行動 → 結算 → 結束畫面 → 返回大廳，另含登入提示、非本局玩家、連線失敗畫面；每張畫面量點擊目標與橫向溢出。 */
+/** 桌機 1440 與手機 390 走完整流程並截圖：首頁 → 建房 → 等待 → 狩獵 → 行動 → 結算 → 結束畫面 → 再來一局的等待房 → 返回大廳，另含登入提示、非本局玩家、連線失敗畫面；每張畫面量點擊目標與橫向溢出。 */
 import { writeFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { expectFinalStandings, fetchRoom, gameIdOf, openPlayer, playStep, roomUrl, shot, startGame, type Viewport } from './ui-helpers'
@@ -71,6 +71,17 @@ for (const [name, viewport] of Object.entries(VIEWPORTS)) {
     expect(ended.status).toBe('ENDED')
     await expectFinalStandings(pages, ended)
     await capture(host, '06-game-over')
+
+    // 第二位玩家按「再來一局」開新房；房主的按鈕改成「加入再來一局」，先留在結束畫面
+    const guest = pages[1]
+    await guest.getByTestId('rematch-btn').click()
+    await expect(guest).not.toHaveURL(new RegExp(`${gameId}$`))
+    await expect(guest.getByTestId('waiting-room')).toBeVisible()
+    await capture(guest, '06b-rematch-waiting')
+    const rematchRoom = await fetchRoom(host.request, gameIdOf(guest))
+    expect(rematchRoom.status).toBe('WAITING')
+    expect(rematchRoom.playerIds).toHaveLength(1)
+    await expect(host.getByTestId('rematch-btn')).toHaveText('加入再來一局')
 
     await host.getByTestId('back-to-lobby-btn').click()
     await expect(host).toHaveURL(/\/multiplayer$/)

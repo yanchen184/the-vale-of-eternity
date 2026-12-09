@@ -143,6 +143,20 @@
 - **WHEN** 對照 70 張牌的時機與程式中自動、選擇、免費召喚、收回的清單
 - **THEN** 矩陣剛好 70 張，每張至少一個時機，各清單對得上，W011、D003–D006、A005 未自動處理的部分在 `UNIMPLEMENTED_EFFECTS`
 
+### Requirement: 牌庫時機欄位對齊牌面
+
+牌庫資料每張牌效果的時機欄位（`trigger`）SHALL 與 Wiki 牌表一致：程式在結算階段發動的牌（`CARDS_WITH_ACTIVE_EFFECT`）效果標為結算（ON_SCORE），收回手牌的 W004、E004、A015 只有收回效果標為結算。結算確認視窗依這個欄位找出要顯示的效果。
+
+#### Scenario: 結算效果的時機（TIMING-1）
+
+- **WHEN** 讀取 `CARDS_WITH_ACTIVE_EFFECT` 中除 F002 與收回牌以外的每張牌
+- **THEN** 有時機的效果含結算，且不含召喚時、永久
+
+#### Scenario: 收回牌的時機（TIMING-2）
+
+- **WHEN** 讀取 W004、E004、A015
+- **THEN** 各只有一個收回效果，時機為結算
+
 ## Evidence and limits
 
 | 需求 | 條件 | 測試檔 | 測試名稱 | 狀態 |
@@ -212,6 +226,7 @@
 | 召喚其他牌時觸發 | F011 W002 W012 E006 A007 |
 | 每張牌每個時機都有處理方式 | MATRIX-1 | `src/lib/__tests__/rule-matrix.test.ts` | L3 規則矩陣：70 張牌每個時機都有處理方式（7 項） | 已驗 |
 | 每張牌每個時機都有處理方式 | 不變量 | `src/lib/__tests__/rule-matrix.test.ts` | L1 不變量：任意狀態下的結算結果（5 項） | 已驗 |
+| 牌庫時機欄位對齊牌面 | TIMING-1、TIMING-2 | `src/data/cards/__tests__/effect-timing.test.ts` | 結算效果與收回牌的時機欄位 | 已驗 |
 
 限制：
 

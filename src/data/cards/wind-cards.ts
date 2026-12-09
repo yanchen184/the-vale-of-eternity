@@ -40,7 +40,7 @@ export const WIND_CARDS: readonly CardTemplate[] = [
       },
       {
         type: EffectType.RECOVER_CARD,
-        trigger: EffectTrigger.PERMANENT,
+        trigger: EffectTrigger.ON_SCORE,
         description: 'Recover.',
         descriptionTw: '可被回收。',
       },
@@ -59,7 +59,7 @@ export const WIND_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.CONDITIONAL_HAND,
-        trigger: EffectTrigger.ON_TAME,
+        trigger: EffectTrigger.ON_SCORE,
         stones: [{ type: StoneType.ONE, amount: 1 }],
         description:
           'If the number of cards in your hand is less than the number of cards in your area, earn 1.',
@@ -247,7 +247,7 @@ export const WIND_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.COPY_INSTANT_EFFECT,
-        trigger: EffectTrigger.ON_TAME,
+        trigger: EffectTrigger.ON_SCORE,
         description:
           'Resolution: copy the resolution (active) effect of another of your summoned cards and activate it.',
         descriptionTw: '結算時：複製你場上另 1 張卡的結算效果並發動。',
@@ -267,7 +267,7 @@ export const WIND_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.EARN_PER_FAMILY,
-        trigger: EffectTrigger.ON_TAME,
+        trigger: EffectTrigger.ON_SCORE,
         stones: [{ type: StoneType.THREE, amount: 1 }],
         value: 3,
         description: 'Earn 3 for each card family in your area.',
@@ -292,7 +292,7 @@ export const WIND_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.CONDITIONAL_AREA,
-        trigger: EffectTrigger.ON_TAME,
+        trigger: EffectTrigger.ON_SCORE,
         stones: [{ type: StoneType.SIX, amount: 1 }],
         value: 6,
         description:
@@ -318,7 +318,7 @@ export const WIND_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.DRAW_CARD,
-        trigger: EffectTrigger.NONE, // 結算階段效果，暫不實作
+        trigger: EffectTrigger.ON_SCORE,
         value: 1,
         description: 'Draw a card during resolution phase. (Not yet implemented)',
         descriptionTw: '結算階段抽 1 張卡（尚未實作）',

@@ -908,6 +908,22 @@ export function MultiplayerGame() {
     navigate('/multiplayer')
   }, [navigate, play])
 
+  const [rematchPending, setRematchPending] = useState(false)
+  const [rematchError, setRematchError] = useState<string | null>(null)
+  const handleRematch = useCallback(async () => {
+    if (!gameId || !playerId || !playerName) return
+    play(SoundType.BUTTON_CONFIRM)
+    setRematchPending(true)
+    setRematchError(null)
+    try {
+      const nextGameId = await multiplayerGameService.requestRematch(gameId, playerId, playerName)
+      navigate(`/multiplayer/${nextGameId}`, { state: { playerId, playerName } })
+    } catch (err) {
+      setRematchError(err instanceof Error ? err.message : '再來一局失敗')
+      setRematchPending(false)
+    }
+  }, [gameId, playerId, playerName, navigate, play])
+
   // Handle Score Modal (synchronized for current turn player)
   const handleToggleScoreModal = useCallback(async (show: boolean) => {
     if (!gameId || !playerId) return
@@ -2839,9 +2855,19 @@ export function MultiplayerGame() {
             ))}
           </div>
 
-          <Button onClick={confirmLeaveGame} data-testid="back-to-lobby-btn">
-            返回大廳
-          </Button>
+          {rematchError && (
+            <p role="alert" className="mb-3 text-sm text-red-300" data-testid="rematch-error">{rematchError}</p>
+          )}
+          <div className="flex flex-wrap justify-center gap-3">
+            {!gameRoom?.isSinglePlayer && (
+              <Button onClick={() => void handleRematch()} disabled={rematchPending} data-testid="rematch-btn">
+                {gameRoom?.rematch ? '加入再來一局' : '再來一局'}
+              </Button>
+            )}
+            <Button variant="secondary" onClick={confirmLeaveGame} data-testid="back-to-lobby-btn">
+              返回大廳
+            </Button>
+          </div>
         </div>
       </Modal>
 

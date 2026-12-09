@@ -104,7 +104,7 @@ export const WATER_CARDS: readonly CardTemplate[] = [
       },
       {
         type: EffectType.RECOVER_CARD,
-        trigger: EffectTrigger.PERMANENT,
+        trigger: EffectTrigger.ON_SCORE,
         description: 'Recover.',
         descriptionTw: '可被回收。',
       },
@@ -127,7 +127,7 @@ export const WATER_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.CONDITIONAL_AREA,
-        trigger: EffectTrigger.PERMANENT,
+        trigger: EffectTrigger.ON_SCORE,
         stones: [{ type: StoneType.ONE, amount: 1 }],
         description: 'If there is no 6 card in your area, earn 1.',
         descriptionTw: '如果你的場上沒有 6 分卡，獲得 1 個 1 點石頭。',
@@ -171,7 +171,7 @@ export const WATER_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.EXCHANGE_STONES,
-        trigger: EffectTrigger.PERMANENT,
+        trigger: EffectTrigger.ON_SCORE,
         stones: [
           { type: StoneType.SIX, amount: -1 },
           { type: StoneType.WATER, amount: 1 },
@@ -346,7 +346,7 @@ export const WATER_CARDS: readonly CardTemplate[] = [
     effects: [
       {
         type: EffectType.EXCHANGE_STONES,
-        trigger: EffectTrigger.ON_TAME,
+        trigger: EffectTrigger.ON_SCORE,
         stones: [
           { type: StoneType.WATER, amount: -1 },
           { type: StoneType.WATER, amount: 1 },

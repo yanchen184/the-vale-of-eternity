@@ -265,6 +265,8 @@ export interface GameRoom {
   updatedAt: number
   startedAt: number | null
   endedAt: number | null
+  /** 遊戲結束後有人按「再來一局」開的新房 */
+  rematch?: { gameId: string; roomCode: string }
 }
 
 export interface CardInstanceData extends Omit<CardInstance, 'effects'> {
@@ -1213,6 +1215,27 @@ export class MultiplayerGameService {
     }
     console.log(`[MultiplayerGame] Player ${playerName} joined room ${roomCode}`)
     return gameId
+  }
+
+  /**
+   * 再來一局：遊戲結束後第一位按下的玩家以同樣人數與模式開新房，房號記在原房間；
+   * 之後按下的玩家加入那個新房。回傳新房的 gameId。
+   */
+  async requestRematch(gameId: string, playerId: string, playerName: string): Promise<string> {
+    const snapshot = await get(ref(database, `games/${gameId}`))
+    if (!snapshot.exists()) throw new Error('Game not found')
+    const game = snapshot.val() as GameRoom
+    if (game.status !== 'ENDED') throw new Error('遊戲還沒結束')
+
+    if (!game.rematch) {
+      const created = await this.createRoom(playerId, playerName, game.maxPlayers, game.isExpansionMode)
+      await update(ref(database, `games/${gameId}`), { rematch: created })
+      return created.gameId
+    }
+
+    const rematchIds = (await get(ref(database, `games/${game.rematch.gameId}/playerIds`))).val() as string[] | null
+    if (rematchIds?.includes(playerId)) return game.rematch.gameId
+    return this.joinRoom(game.rematch.roomCode, playerId, playerName)
   }
 
   /**

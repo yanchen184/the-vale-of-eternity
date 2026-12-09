@@ -6,7 +6,7 @@
 console.log('[App.tsx] v4.0.0 loaded')
 
 import { RequireLobby } from '@/components/RequireLobby'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom'
 import { Home, Lobby, Tutorial, CardGallery, GameBoard, MultiplayerGame } from '@/pages'
 import SinglePlayerGameUnified from '@/pages/SinglePlayerGameUnified'
 import { MultiplayerLobby } from '@/pages/MultiplayerLobby'
@@ -20,6 +20,12 @@ import { APP_VERSION } from '@/data/constants'
 // Log version on app start
 console.log(`[The Vale of Eternity] v${APP_VERSION}`)
 
+/** 換房（例如再來一局）時重新掛載對局頁，不沿用上一局的畫面狀態 */
+function MultiplayerGameRoute() {
+  const { gameId } = useParams()
+  return <MultiplayerGame key={gameId} />
+}
+
 function App() {
   const { toasts, removeToast } = useToastStore()
 
@@ -30,7 +36,7 @@ function App() {
           <Route path="/" element={<Home />} />
           {/* Multiplayer Mode */}
           <Route path="/multiplayer" element={<RequireLobby><MultiplayerLobby /></RequireLobby>} />
-          <Route path="/multiplayer/:gameId" element={<RequireLobby><MultiplayerGame /></RequireLobby>} />
+          <Route path="/multiplayer/:gameId" element={<RequireLobby><MultiplayerGameRoute /></RequireLobby>} />
           {/* Single Player Mode */}
           <Route path="/play" element={<RequireLobby><Lobby /></RequireLobby>} />
           <Route path="/game" element={<RequireLobby><SinglePlayerGameUnified /></RequireLobby>} />
