@@ -19,7 +19,7 @@ export const MultiplayerLobby: React.FC = () => {
   const [playerName, setPlayerName] = useState('')
   const [roomCode, setRoomCode] = useState('')
   const [maxPlayers, setMaxPlayers] = useState<2 | 3 | 4>(2)
-  const [isExpansionMode, setIsExpansionMode] = useState(true) // Default to expansion mode (includes DLC)
+  const [isExpansionMode, setIsExpansionMode] = useState(true)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showJoinModal, setShowJoinModal] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
@@ -298,7 +298,7 @@ export const MultiplayerLobby: React.FC = () => {
             </div>
             {isExpansionMode && (
               <p className="mt-2 text-xs text-amber-700 bg-amber-50 p-2 rounded">
-                ✨ 擴充版包含：28張DLC卡片 + 11個神器（每回合選擇）
+                ✨ 擴充版加入 11 個神器（每回合選擇）；牌庫僅基本版 70 張，擴充卡尚未開放
               </p>
             )}
           </div>

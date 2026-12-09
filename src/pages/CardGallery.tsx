@@ -28,9 +28,6 @@ import {
   Package,
   Maximize2,
   Minimize2,
-  CheckCircle2,
-  AlertTriangle,
-  CircleSlash,
 } from 'lucide-react'
 import { Button, ImagePreviewModal } from '@/components/ui'
 import { Card } from '@/components/game'
@@ -65,11 +62,6 @@ import type { Artifact } from '@/types/artifacts'
 import { ArtifactType, ArtifactCategory } from '@/types/artifacts'
 import { getCardImagePath } from '@/lib/card-images'
 import { cn } from '@/lib/utils'
-import {
-  ImplementationStatus,
-  getCardImplementationStatus,
-  isEffectFullyImplemented,
-} from '@/utils/effect-implementation-status'
 
 // ============================================
 // TYPES
@@ -79,7 +71,6 @@ type ViewMode = 'grid' | 'list'
 type FilterElement = 'all' | Element
 type GalleryTab = 'base' | 'dlc' | 'artifacts'
 type ArtifactFilter = 'all' | 'core' | 'random' | 'player_based'
-type ImplementationFilter = 'all' | 'implemented' | 'partial' | 'not_implemented'
 type EffectTriggerFilter = 'all' | 'on_tame' | 'permanent' | 'on_score'
 
 // ============================================
@@ -326,59 +317,6 @@ function ArtifactFilterBadge({ filter, label, count, isActive, onClick }: Artifa
   )
 }
 
-interface ImplementationFilterBadgeProps {
-  filter: ImplementationFilter
-  label: string
-  count: number
-  isActive: boolean
-  onClick: () => void
-  icon: typeof CheckCircle2
-  colorClass: string
-  bgGradient: string
-  borderColor: string
-}
-
-function ImplementationFilterBadge({
-  filter,
-  label,
-  count,
-  isActive,
-  onClick,
-  icon: Icon,
-  colorClass,
-  bgGradient,
-  borderColor,
-}: ImplementationFilterBadgeProps) {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        'flex items-center gap-2 px-3 py-2 rounded-xl',
-        'transition-all duration-300 transform',
-        'border-2',
-        isActive
-          ? `bg-gradient-to-br ${bgGradient} ${borderColor} scale-105 shadow-lg`
-          : 'bg-slate-800/50 border-slate-700/50 hover:border-slate-600 hover:bg-slate-800',
-        'focus:outline-none focus:ring-2 focus:ring-vale-400'
-      )}
-      data-testid={`filter-impl-${filter}`}
-    >
-      <Icon className={cn('w-4 h-4', isActive ? colorClass : 'text-slate-400')} />
-      <span className={cn('font-medium text-sm', isActive ? 'text-slate-100' : 'text-slate-400')}>
-        {label}
-      </span>
-      <span
-        className={cn(
-          'px-1.5 py-0.5 text-xs rounded-full',
-          isActive ? 'bg-slate-900/50 text-slate-200' : 'bg-slate-700/50 text-slate-500'
-        )}
-      >
-        {count}
-      </span>
-    </button>
-  )
-}
-
 interface CardStatsProps {
   validation: ReturnType<typeof validateCardData>
   activeTab: GalleryTab
@@ -492,7 +430,7 @@ function CardDetailPanel({ card, onImageClick, isDlc = false }: CardDetailPanelP
             <h3 className="text-4xl font-bold text-slate-100 font-game truncate">{card.nameTw}</h3>
             {isDlc && (
               <span className="px-2 py-1 text-sm font-bold rounded bg-amber-500 text-slate-900">
-                DLC
+                擴充・未開放
               </span>
             )}
           </div>
@@ -704,7 +642,6 @@ export function CardGallery() {
   const [searchQuery, setSearchQuery] = useState('')
   const [showImagePreview, setShowImagePreview] = useState(false)
   const [cardScale, setCardScale] = useState(100) // Card size: 75%, 100%, 125%, 150%
-  const [implementationFilter, setImplementationFilter] = useState<ImplementationFilter>('all')
   const [triggerFilter, setTriggerFilter] = useState<EffectTriggerFilter>('all')
 
   // Validate card data on mount
@@ -728,37 +665,13 @@ export function CardGallery() {
       )
     }
 
-    // Apply implementation status filter
-    if (implementationFilter !== 'all') {
-      cards = cards.filter((card) => {
-        const cardInstance = createCardInstance(card, 0)
-        const status = getCardImplementationStatus(cardInstance)
-
-        switch (implementationFilter) {
-          case 'implemented':
-            return status === ImplementationStatus.FULLY_IMPLEMENTED || status === ImplementationStatus.NO_EFFECTS
-          case 'partial':
-            return status === ImplementationStatus.PARTIALLY_IMPLEMENTED
-          case 'not_implemented':
-            return status === ImplementationStatus.NOT_IMPLEMENTED
-          default:
-            return true
-        }
-      })
-    }
-
     // Apply effect trigger filter
     if (triggerFilter !== 'all') {
       cards = cards.filter((card) => {
         return card.effects.some((effect) => {
           switch (triggerFilter) {
             case 'on_tame':
-              // Only include ON_TAME effects that are fully implemented
-              // Use the official FULLY_IMPLEMENTED_EFFECTS list from effect-implementation-status.ts
-              return (
-                effect.trigger === EffectTrigger.ON_TAME &&
-                isEffectFullyImplemented(effect.type)
-              )
+              return effect.trigger === EffectTrigger.ON_TAME
             case 'permanent':
               return effect.trigger === EffectTrigger.PERMANENT
             case 'on_score':
@@ -771,7 +684,7 @@ export function CardGallery() {
     }
 
     return cards
-  }, [activeTab, elementFilter, searchQuery, implementationFilter, triggerFilter])
+  }, [activeTab, elementFilter, searchQuery, triggerFilter])
 
   // Get filtered artifacts
   const filteredArtifacts = useMemo(() => {
@@ -798,45 +711,6 @@ export function CardGallery() {
     return filteredCards.map((template) => createCardInstance(template, 0))
   }, [filteredCards])
 
-  // Calculate implementation status statistics for current tab
-  const implementationStats = useMemo(() => {
-    if (activeTab === 'artifacts') {
-      return { total: 0, implemented: 0, partial: 0, notImplemented: 0 }
-    }
-
-    const isDlc = activeTab === 'dlc'
-    const allCards = getCardsByFilter('all', isDlc)
-
-    let implemented = 0
-    let partial = 0
-    let notImplemented = 0
-
-    for (const card of allCards) {
-      const cardInstance = createCardInstance(card, 0)
-      const status = getCardImplementationStatus(cardInstance)
-
-      switch (status) {
-        case ImplementationStatus.FULLY_IMPLEMENTED:
-        case ImplementationStatus.NO_EFFECTS:
-          implemented++
-          break
-        case ImplementationStatus.PARTIALLY_IMPLEMENTED:
-          partial++
-          break
-        case ImplementationStatus.NOT_IMPLEMENTED:
-          notImplemented++
-          break
-      }
-    }
-
-    return {
-      total: allCards.length,
-      implemented,
-      partial,
-      notImplemented,
-    }
-  }, [activeTab])
-
   // Calculate effect trigger statistics for current tab
   const triggerStats = useMemo(() => {
     if (activeTab === 'artifacts') {
@@ -851,12 +725,7 @@ export function CardGallery() {
     let onScore = 0
 
     for (const card of allCards) {
-      // For ON_TAME, only count fully implemented effects
-      const hasOnTame = card.effects.some(
-        (effect) =>
-          effect.trigger === EffectTrigger.ON_TAME &&
-          isEffectFullyImplemented(effect.type)
-      )
+      const hasOnTame = card.effects.some((effect) => effect.trigger === EffectTrigger.ON_TAME)
       const hasPermanent = card.effects.some((effect) => effect.trigger === EffectTrigger.PERMANENT)
       const hasOnScore = card.effects.some((effect) => effect.trigger === EffectTrigger.ON_SCORE)
 
@@ -888,7 +757,6 @@ export function CardGallery() {
     setSearchQuery('')
     setElementFilter('all')
     setArtifactFilter('all')
-    setImplementationFilter('all')
     setTriggerFilter('all')
   }
 
@@ -1210,82 +1078,6 @@ export function CardGallery() {
           </div>
         )}
 
-        {/* Implementation Status Filter and Stats - only for cards */}
-        {activeTab !== 'artifacts' && (
-          <div className="mb-6 space-y-3">
-            {/* Implementation Statistics Bar */}
-            <div className="flex flex-wrap items-center justify-center gap-4 p-3 rounded-xl bg-slate-800/30 border border-slate-700/30">
-              <div className="flex items-center gap-2 text-sm">
-                <span className="text-slate-400">效果實現狀態：</span>
-                <span className="font-medium text-slate-200">
-                  共 {implementationStats.total} 張
-                </span>
-              </div>
-              <div className="h-4 w-px bg-slate-700" />
-              <div className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-green-400" />
-                <span className="text-sm text-green-300">{implementationStats.implemented} 已實現</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 text-yellow-400" />
-                <span className="text-sm text-yellow-300">{implementationStats.partial} 部分</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <CircleSlash className="w-4 h-4 text-red-400" />
-                <span className="text-sm text-red-300">{implementationStats.notImplemented} 未實現</span>
-              </div>
-            </div>
-
-            {/* Implementation Status Filters */}
-            <div className="flex flex-wrap gap-2 justify-center">
-              <ImplementationFilterBadge
-                filter="all"
-                label="全部效果"
-                count={implementationStats.total}
-                isActive={implementationFilter === 'all'}
-                onClick={() => setImplementationFilter('all')}
-                icon={Sparkles}
-                colorClass="text-vale-400"
-                bgGradient="from-vale-900/50 to-vale-950/70"
-                borderColor="border-vale-500/50"
-              />
-              <ImplementationFilterBadge
-                filter="implemented"
-                label="已實現"
-                count={implementationStats.implemented}
-                isActive={implementationFilter === 'implemented'}
-                onClick={() => setImplementationFilter('implemented')}
-                icon={CheckCircle2}
-                colorClass="text-green-400"
-                bgGradient="from-green-900/50 to-green-950/70"
-                borderColor="border-green-500/50"
-              />
-              <ImplementationFilterBadge
-                filter="partial"
-                label="部分實現"
-                count={implementationStats.partial}
-                isActive={implementationFilter === 'partial'}
-                onClick={() => setImplementationFilter('partial')}
-                icon={AlertTriangle}
-                colorClass="text-yellow-400"
-                bgGradient="from-yellow-900/50 to-yellow-950/70"
-                borderColor="border-yellow-500/50"
-              />
-              <ImplementationFilterBadge
-                filter="not_implemented"
-                label="未實現"
-                count={implementationStats.notImplemented}
-                isActive={implementationFilter === 'not_implemented'}
-                onClick={() => setImplementationFilter('not_implemented')}
-                icon={CircleSlash}
-                colorClass="text-red-400"
-                bgGradient="from-red-900/50 to-red-950/70"
-                borderColor="border-red-500/50"
-              />
-            </div>
-          </div>
-        )}
-
         {/* Artifact Filters */}
         {activeTab === 'artifacts' && (
           <div className="mb-6 flex flex-wrap gap-2 justify-center">
@@ -1492,10 +1284,10 @@ export function CardGallery() {
                       }}
                       data-testid={`card-grid-item-${index}`}
                     >
-                      {/* DLC Badge */}
+                      {/* 擴充卡標示 */}
                       {activeTab === 'dlc' && (
                         <div className="absolute top-1 right-1 z-10 px-1.5 py-0.5 text-xs font-bold rounded bg-amber-500 text-slate-900">
-                          DLC
+                          擴充・未開放
                         </div>
                       )}
                       <Card card={card} index={index} compact isSelected={selectedCard?.id === card.cardId} />
@@ -1528,7 +1320,7 @@ export function CardGallery() {
                       >
                         {activeTab === 'dlc' && (
                           <span className="px-1.5 py-0.5 text-xs font-bold rounded bg-amber-500 text-slate-900">
-                            DLC
+                            擴充・未開放
                           </span>
                         )}
                         <span className="w-12 text-center text-xs text-slate-500 font-mono">

@@ -26,12 +26,31 @@
 
 ### Requirement: 缺口：沒有擴充牌
 
-擴充模式目前 SHALL 只使用 70 張基本牌；原版加入 28 張新牌，建房畫面也寫有 28 張。
+擴充模式目前 SHALL 只使用 70 張基本牌；原版加入 28 張新牌。建房畫面（`MultiplayerLobby.tsx`、`Home.tsx`）SHALL 寫明牌庫僅基本版、擴充卡尚未開放。
 
 #### Scenario: 開始擴充局（ROOM-6）
 
 - **WHEN** 房主開始 3 人擴充局
 - **THEN** 牌庫加市場共 70 張
+
+#### Scenario: 建房說明（LOBBY-TEXT-1）
+
+- **WHEN** 玩家在多人大廳打開建立房間視窗，模式為擴充版
+- **THEN** 說明含「僅基本版」與「擴充卡尚未開放」，不寫 28 張 DLC
+
+### Requirement: 圖鑑標示擴充卡未開放
+
+卡牌圖鑑 SHALL 不顯示效果實作狀態；擴充卡分頁的每張卡 SHALL 標示「擴充・未開放」。
+
+#### Scenario: 基本牌分頁（GALLERY-1）
+
+- **WHEN** 玩家打開卡牌圖鑑
+- **THEN** 頁面沒有「未實現」「未實作」「部分實現」字樣
+
+#### Scenario: 擴充卡分頁（GALLERY-2）
+
+- **WHEN** 玩家切到擴充版分頁
+- **THEN** 28 張卡各有一個「擴充・未開放」標示，頁面沒有未實現字樣
 
 ### Requirement: 缺口：可在選神器前選牌
 
@@ -58,6 +77,9 @@
 | 依序選神器 | ART-1 | `tests/server/current-state.test.ts` | ART-1 依先手順序選擇，全員確認後才標為完成 | 已驗 |
 | 不可連續選同一個 | ART-2 | `tests/server/current-state.test.ts` | ART-2 不可連續兩回合選同一個神器 | 已驗 |
 | 缺口：沒有擴充牌 | ROOM-6 | `tests/server/current-state.test.ts` | ROOM-6 缺口：擴充模式仍是 70 張基本牌 | 已驗 |
+| 缺口：沒有擴充牌 | LOBBY-TEXT-1 | `src/pages/__tests__/MultiplayerLobby.text.test.tsx` | 擴充模式說明寫明僅基本版、擴充卡尚未開放 | 已驗 |
+| 圖鑑標示擴充卡未開放 | GALLERY-1 | `src/pages/__tests__/CardGallery.status.test.tsx` | 基本牌頁不出現任何未實現字樣 | 已驗 |
+| 圖鑑標示擴充卡未開放 | GALLERY-2 | `src/pages/__tests__/CardGallery.status.test.tsx` | 擴充卡每張都標「擴充・未開放」，且不出現未實現字樣 | 已驗 |
 | 缺口：可在選神器前選牌 | ART-3 | `tests/server/current-state.test.ts` | ART-3 缺口：服務允許在選神器前先選牌 | 已驗 |
 | 缺口：賢者之石卡住選擇 | ART-4 | `tests/server/current-state.test.ts` | ART-4 缺口：庇護所沒有牌時選賢者之石，選擇流程無法往下 | 已驗 |
 

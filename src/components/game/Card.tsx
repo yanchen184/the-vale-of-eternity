@@ -5,7 +5,7 @@
  */
 console.log('[components/game/Card.tsx] v2.25.0 loaded')
 
-import { useState, useCallback, memo, useMemo } from 'react'
+import { useState, useCallback, memo } from 'react'
 import { Flame, Droplets, TreePine, Wind, Crown, Gem } from 'lucide-react'
 import { getCardImagePath } from '@/lib/card-images'
 import type { CardInstance } from '@/types/cards'
@@ -14,7 +14,6 @@ import { PlayerMarker } from './PlayerMarker'
 import type { PlayerColor } from '@/types/player-color'
 import { getElementSellCoins } from '@/services/multiplayer-game'
 import { Modal } from '@/components/ui/Modal'
-import { getImplementationStatusDisplay } from '@/utils/effect-implementation-status'
 
 // ============================================
 // ELEMENT ICON COMPONENTS
@@ -105,8 +104,6 @@ export interface CardProps {
   isNewMarker?: boolean
   /** Current round number (for showing "new this round" badge) */
   currentRound?: number
-  /** Whether to show implementation status badge (for development/debugging) */
-  showImplementationStatus?: boolean
   /** Whether this card has pending resolution effect (shows breathing glow) */
   hasPendingResolution?: boolean
   /** Additional CSS classes */
@@ -319,20 +316,12 @@ export const Card = memo(function Card({
   isConfirmed = false,
   isNewMarker = false,
   currentRound,
-  showImplementationStatus = true,
   hasPendingResolution = false,
   className = '',
 }: CardProps) {
   const [scrollOffset, setScrollOffset] = useState(0)
   const [isHovered, setIsHovered] = useState(false)
   const [showFullCard, setShowFullCard] = useState(false)
-
-  // Memoized implementation status calculation
-  const implementationStatus = useMemo(() => {
-    if (!showImplementationStatus) return null
-    return getImplementationStatusDisplay(card)
-  }, [card, showImplementationStatus])
-
 
   const handleClick = useCallback(() => {
     // 如果有外部 onClick,優先執行
@@ -446,35 +435,6 @@ export const Card = memo(function Card({
             </div>
           </div>
 
-          {/* Implementation Status Badge - compact mode (centered) */}
-          {implementationStatus?.show && implementationStatus.type === 'star' && (
-            <div
-              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20"
-              title={implementationStatus.tooltip}
-            >
-              <div className={`
-                bg-slate-900/80 rounded-full p-1.5
-                text-2xl leading-none
-                ${implementationStatus.colorClass}
-              `}>
-                {implementationStatus.text}
-              </div>
-            </div>
-          )}
-          {implementationStatus?.show && implementationStatus.type === 'text' && (
-            <div
-              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20"
-              title={implementationStatus.tooltip}
-            >
-              <div className={`
-                px-2 py-1 rounded text-xs font-bold
-                ${implementationStatus.colorClass}
-                shadow-sm border border-white/20
-              `}>
-                {implementationStatus.text}
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Full Card Modal for compact cards */}
@@ -601,36 +561,6 @@ export const Card = memo(function Card({
         </div>
       </div>
 
-      {/* Implementation Status Badge - full mode (centered) */}
-      {implementationStatus?.show && implementationStatus.type === 'star' && (
-        <div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20"
-          title={implementationStatus.tooltip}
-        >
-          <div className={`
-            bg-slate-900/80 rounded-full p-2
-            text-3xl leading-none
-            ${implementationStatus.colorClass}
-          `}>
-            {implementationStatus.text}
-          </div>
-        </div>
-      )}
-      {/* Implementation Status Badge - full mode (text for partial/unimplemented) */}
-      {implementationStatus?.show && implementationStatus.type === 'text' && (
-        <div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20"
-          title={implementationStatus.tooltip}
-        >
-          <div className={`
-            px-3 py-1.5 rounded text-sm font-bold
-            ${implementationStatus.colorClass}
-            shadow-md border border-white/20
-          `}>
-            {implementationStatus.text}
-          </div>
-        </div>
-      )}
 
       {/* "New This Round" Badge - shown when card was acquired in current round */}
       {currentRound !== undefined &&
