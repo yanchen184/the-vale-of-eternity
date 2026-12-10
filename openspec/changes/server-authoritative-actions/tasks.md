@@ -8,7 +8,7 @@
 - [x] 1.4 移除 `adjustPlayerScore`、`togglePlayerFlip`；分數由 `src/lib/card-scoring.ts` 自動計算，翻面由分數推得
 - [x] 1.5 需要玩家選擇的卡牌效果：W010、E005、E011、D007、F013、F014、W007、E003、E007、E010、E012 由 `tameCard`、`processResolutionCard` 依 `src/lib/choice-effects.ts` 驗證並結算
 - [x] 1.6 複製類效果 A008、D008 依 `src/lib/choice-effects.ts` 驗證並結算，被複製的效果需要選擇時再選一次
-- [ ] 1.7 需要新流程的效果：A005（排序後逐張發動）、W011、D003～D006（被指定的玩家選擇棄牌），原因見 `openspec/specs/card-effects/spec.md`
+- [x] 1.7 需要新流程的效果：A005（排序後逐張發動，CHOICE-12～14）、W011、D003～D006（被指定的玩家選擇棄牌，`resolveHunterDiscard`、逾時 `expireHunterDiscard`，CHOICE-11～11c）
 
 ## 2. 函式與規則（emulator 驗證）
 

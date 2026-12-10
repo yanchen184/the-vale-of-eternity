@@ -66,6 +66,7 @@ import {
 } from '@/lib/free-summon'
 import { FreeSummonModal, type FreeSummonRequest } from '@/components/game/FreeSummonModal'
 import { ChoiceEffectModal, type ChoiceEffectRequest } from '@/components/game/ChoiceEffectModal'
+import { HunterDiscardModal } from '@/components/game/HunterDiscardModal'
 import {
   CHOICE_ACTIVE_CARD_IDS, CHOICE_INSTANT_CARD_IDS, COPY_CARD_IDS, choicePrompt, copiedChoicePrompt, instantChoiceAvailable,
   type ChoiceContext, type EffectChoice,
@@ -1610,6 +1611,27 @@ export function MultiplayerGame() {
     [players]
   )
 
+  const hunterDiscard = gameRoom?.hunterDiscard ?? null
+  const hunterDiscardMine = !!hunterDiscard && hunterDiscard.targetPlayerId === playerId
+  const hunterDiscardCandidates = useMemo(
+    () =>
+      (hunterDiscard?.candidateIds ?? [])
+        .filter(id => cards[id]?.ownerId === hunterDiscard?.targetPlayerId)
+        .map(id => ({ instanceId: id, cardId: cards[id].cardId, name: cardNameOf(id) })),
+    [hunterDiscard, cards, cardNameOf]
+  )
+  const handleHunterDiscard = useCallback(
+    async (cardInstanceId: string) => {
+      if (!gameId || !playerId) return
+      try {
+        await multiplayerGameService.resolveHunterDiscard(gameId, playerId, cardInstanceId)
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : '棄牌失敗')
+      }
+    },
+    [gameId, playerId]
+  )
+
   const handleResolutionSkip = useCallback(
     async () => {
       if (!resolutionCard || !gameId || !playerId) return
@@ -2473,6 +2495,11 @@ export function MultiplayerGame() {
             )}
 
             {/* Action Phase */}
+            {hunterDiscard && !hunterDiscardMine && (
+              <p className="mx-4 mt-2 rounded-lg border border-amber-400/60 bg-amber-500/15 px-4 py-2 text-center text-sm text-amber-200" data-testid="hunter-wait-banner">
+                等待 {playerNameOf(hunterDiscard.targetPlayerId)} 選擇{cardNameOf(hunterDiscard.sourceId)}要棄掉的牌
+              </p>
+            )}
             {genieActive && (
               <p className="mx-4 mt-2 rounded-lg border border-amber-400/60 bg-amber-500/15 px-4 py-2 text-center text-sm text-amber-200" data-testid="genie-banner">
                 精靈：請點場上發光的牌處理結算效果，處理完才能繼續行動
@@ -3053,6 +3080,18 @@ export function MultiplayerGame() {
         onConfirm={handleChoiceConfirm}
         onCancel={handleChoiceCancel}
       />
+
+      {hunterDiscard && (
+        <HunterDiscardModal
+          key={hunterDiscard.sourceId}
+          isOpen={hunterDiscardMine}
+          hunterName={cardNameOf(hunterDiscard.sourceId)}
+          summonerName={playerNameOf(hunterDiscard.playerId)}
+          candidates={hunterDiscardCandidates}
+          deadline={hunterDiscard.deadline}
+          onConfirm={handleHunterDiscard}
+        />
+      )}
 
       <FreeSummonModal
         request={freeSummonRequest}

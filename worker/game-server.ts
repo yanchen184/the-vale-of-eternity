@@ -7,7 +7,7 @@ import { database } from '@/lib/database'
 import { READ_DENIED, type QuerySpec } from '@/lib/db'
 import type { MemoryBackend } from '@/lib/db-memory'
 import { GAME_ACTIONS, isGameAction, type GameActionSpec } from '@/services/game-actions'
-import { multiplayerGameService } from '@/services/multiplayer-game'
+import { assertNoHunterWait, multiplayerGameService, type HunterDiscardState } from '@/services/multiplayer-game'
 
 export interface Account {
   id: string
@@ -98,6 +98,25 @@ export class GameServer {
     return this.backend.readNow(segments.join('/'), spec)
   }
 
+  /** gameId 獵人等待到期的時間戳；沒有等待時為 null。 */
+  hunterDeadline(gameId: string): number | null {
+    const deadline = this.backend.readNow(`games/${gameId}/hunterDiscard/deadline`)
+    return typeof deadline === 'number' ? deadline : null
+  }
+
+  /** 獵人等待到期時自動棄第一張；跟遊戲動作排同一個佇列。回傳是否已處理。 */
+  expireHunterDiscard(gameId: string, now: number = Date.now()): Promise<boolean> {
+    const run = this.queue.then(async () => {
+      try {
+        return await multiplayerGameService.expireHunterDiscard(gameId, now)
+      } finally {
+        this.afterAction()
+      }
+    })
+    this.queue = run.catch(() => undefined)
+    return run
+  }
+
   /** 執行一個遊戲動作；同一時間只執行一個，回傳服務方法的回傳值（undefined 轉成 null）。 */
   runAction(account: Account, request: { method?: unknown; args?: unknown }): Promise<unknown> {
     const run = this.queue.then(() => this.execute(account, request))
@@ -119,6 +138,15 @@ export class GameServer {
       const gameId = params[0]
       if (typeof gameId !== 'string' || !GAME_ID_PATTERN.test(gameId)) throw new GameServerError('房間代碼格式錯誤')
       if (!this.isMember(account, gameId)) throw new GameServerError('不是這個房間的玩家')
+      if (!spec.hunterWait) {
+        const hunterDiscard = this.backend.readNow(`games/${gameId}/hunterDiscard`) as HunterDiscardState | null
+        const players = this.backend.readNow(`games/${gameId}/players`) as Parameters<typeof assertNoHunterWait>[0]['players']
+        try {
+          assertNoHunterWait({ hunterDiscard, players: players ?? undefined })
+        } catch (error) {
+          throw new GameServerError(error instanceof Error ? error.message : String(error))
+        }
+      }
     }
 
     const handler = (multiplayerGameService as unknown as Record<string, ServiceMethod>)[method]

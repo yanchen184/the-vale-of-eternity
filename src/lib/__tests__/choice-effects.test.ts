@@ -281,6 +281,7 @@ describe('獵人：指定玩家棄掉場上 1 張指定屬性的牌', () => {
           { playerId: 'p0', score: 3, field: [mine] },
           { playerId: 'p1', score: 5, field: [p1Card] },
         ],
+        element,
       })
       expect(() => resolveChoiceEffect(id, c, { targetPlayerId: 'p2' })).toThrow('請選擇場上有')
       expect(() => resolveChoiceEffect(id, c, {})).toThrow('請選擇場上有')

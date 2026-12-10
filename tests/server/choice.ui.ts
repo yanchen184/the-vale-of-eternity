@@ -143,3 +143,61 @@ test('CHOICE-UI-2 結算 E003：返回會回到結算確認；選對手後奪 1 
   await settledShot(page, 'choice-resolution-e003-done')
   await Promise.all(pages.map(p => p.context().close()))
 })
+
+test('CHOICE-UI-3 召喚 W011：召喚者只選玩家；對手有 2 張龍時由對手在自己畫面選，召喚者看到等待提示', async ({ browser }) => {
+  test.setTimeout(180_000)
+  const pages = await startGame(browser)
+  const { gameId, room, actorId, otherId, byId } = await playToAction(pages)
+  const w011 = freeInstance(room, 'W011')
+  const d002 = freeInstance(room, 'D002')
+  const d008 = freeInstance(room, 'D008')
+  await patchRoom(pages[0].request, gameId, {
+    [`players/${actorId}/hand`]: [w011],
+    [`players/${actorId}/field`]: null,
+    [`players/${actorId}/currentDrawnCards`]: null,
+    [`players/${actorId}/stones`]: { ONE: 0, THREE: 0, SIX: 2 },
+    [`players/${actorId}/score`]: 0,
+    [`players/${otherId}/field`]: [d002, d008],
+    [`cards/${w011}/ownerId`]: actorId,
+    [`cards/${w011}/location`]: 'HAND',
+    ...Object.fromEntries([d002, d008].flatMap(id => [[`cards/${id}/ownerId`, otherId], [`cards/${id}/location`, 'FIELD']])),
+  })
+
+  const page = byId[actorId]
+  const modal = page.getByTestId('choice-effect-modal')
+  await page.getByTestId(`hand-card-${w011}`).click()
+  await page.getByRole('button', { name: /召喚/ }).click()
+  await expect(modal).toBeVisible()
+  await expect(modal.getByTestId(`choice-option-${otherId}`)).toBeVisible()
+  await expect(modal.getByTestId(`choice-option-${actorId}`)).toHaveCount(0)
+  await expect(modal.locator('[data-testid^="choice-option-"]')).toHaveCount(1)
+  await settledShot(page, 'choice-hunter-pick-player')
+  await modal.getByTestId(`choice-option-${otherId}`).click()
+  await modal.getByTestId('choice-confirm').click()
+  await expect(modal).toBeHidden()
+
+  await expect.poll(async () => (await fetchRoom(page.request, gameId)).hunterDiscard?.targetPlayerId).toBe(otherId)
+  await closeScoreModal(page)
+  await expect(page.getByTestId('hunter-wait-banner')).toContainText('等待')
+  await expect(page.getByText('點擊畫面關閉')).toHaveCount(0, { timeout: 15_000 })
+  await settledShot(page, 'choice-hunter-summoner-waits')
+
+  const target = byId[otherId]
+  const discard = target.getByTestId('hunter-discard-modal')
+  await expect(discard).toBeVisible()
+  await expect(discard.locator('[data-testid^="hunter-discard-option-"]')).toHaveCount(2)
+  await expect(target.getByTestId('hunter-wait-banner')).toHaveCount(0)
+  await expect(target.getByText('點擊畫面關閉')).toHaveCount(0, { timeout: 15_000 })
+  await settledShot(target, 'choice-hunter-target-picks')
+  await discard.getByTestId(`hunter-discard-option-${d008}`).click()
+  await discard.getByTestId('hunter-discard-confirm').click()
+  await expect(discard).toBeHidden()
+
+  await expect.poll(async () => {
+    const now = await fetchRoom(page.request, gameId)
+    return [now.players[otherId].field ?? [], (now.cards as Record<string, RawCard>)[d008].location, now.players[actorId].score, now.hunterDiscard ?? null]
+  }).toEqual([[d002], 'DISCARD', 7, null])
+  await expect(page.getByTestId('hunter-wait-banner')).toHaveCount(0)
+  await settledShot(page, 'choice-hunter-done')
+  await Promise.all(pages.map(p => p.context().close()))
+})

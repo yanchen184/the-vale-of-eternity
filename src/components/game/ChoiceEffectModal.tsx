@@ -3,6 +3,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { getCardImagePath } from '@/lib/card-images'
 import { CHOICE_OPTION_LABELS, type ChoicePrompt, type EffectChoice } from '@/lib/choice-effects'
+import { ELEMENT_NAMES_TW } from '@/types/cards'
 
 export interface ChoiceEffectRequest {
   /** 發動效果的牌 instanceId */
@@ -22,7 +23,7 @@ export interface ChoiceEffectModalProps {
   onCancel: () => void
 }
 
-const SOURCE_TEXT = { hand: '手牌', field: '場上', discard: '棄牌堆', players: '任一位玩家場上' } as const
+const SOURCE_TEXT = { hand: '手牌', field: '場上', discard: '棄牌堆' } as const
 
 function promptText(prompt: ChoicePrompt): string {
   switch (prompt.kind) {
@@ -34,7 +35,9 @@ function promptText(prompt: ChoicePrompt): string {
     case 'option':
       return prompt.count === 2 ? '選 2 個不同的效果' : '選 1 個效果'
     case 'player':
-      return '選 1 位對手'
+      return prompt.element === undefined
+        ? '選 1 位對手'
+        : `指定 1 位場上有${ELEMENT_NAMES_TW[prompt.element]}屬性牌的玩家（可指定自己），由他棄掉其中 1 張`
   }
 }
 
@@ -84,9 +87,6 @@ function ChoiceSteps({ request, playerNameOf, onConfirm, onCancel }: ChoiceEffec
             <span className="flex flex-col items-center gap-1 p-1">
               <img src={getCardImagePath(card.cardId)} alt={card.name} className="w-20 h-[120px] rounded object-cover" />
               <span className="text-xs text-slate-200">{card.name}</span>
-              {prompt.source === 'players' && (
-                <span className="text-[11px] text-slate-400">{card.ownerId ? playerNameOf(card.ownerId) : '自己'}</span>
-              )}
             </span>
           ),
         }))
@@ -97,9 +97,22 @@ function ChoiceSteps({ request, playerNameOf, onConfirm, onCancel }: ChoiceEffec
           }))
         : prompt.players.map(p => ({
             value: p.playerId,
-            content: (
+            content: prompt.element === undefined ? (
               <span className="block px-4 py-3 text-sm text-slate-100">
                 {playerNameOf(p.playerId)}（{p.score} 分）
+              </span>
+            ) : (
+              <span className="flex flex-col items-center gap-1 px-3 py-2">
+                <span className="text-sm text-slate-100">{playerNameOf(p.playerId)}</span>
+                <span className="text-[11px] text-slate-400">
+                  {ELEMENT_NAMES_TW[prompt.element]}屬性牌 {p.field?.length ?? 0} 張
+                  {(p.field?.length ?? 0) > 1 ? '，由他自己選' : '，直接棄掉'}
+                </span>
+                <span className="flex gap-1">
+                  {(p.field ?? []).map(card => (
+                    <img key={card.instanceId} src={getCardImagePath(card.cardId)} alt={card.name} className="w-12 h-[72px] rounded object-cover" />
+                  ))}
+                </span>
               </span>
             ),
           }))

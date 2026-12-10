@@ -25,6 +25,7 @@ export interface LiveRoom {
   players: Record<string, { name: string; score: number; field?: string[]; hand?: string[]; currentDrawnCards?: string[]; stones?: Record<string, number> }>
   cards: Record<string, { cost: number; cardId: string }>
   resolutionState?: { pendingCards?: Record<string, string[]>; processedCards?: Record<string, string[]>; genie?: { playerId: string } }
+  hunterDiscard?: { playerId: string; targetPlayerId: string; sourceId: string; candidateIds: string[]; deadline: number } | null
 }
 
 export const PLAYER_NAMES = ['甲', '乙', '丙', '丁']
@@ -271,7 +272,8 @@ export async function resolveChoice(page: Page, timeout = 1500): Promise<boolean
  * 賣第一張剛拿的牌，超過石頭上限先丟石頭，其餘加入手牌；付得起就召喚一張；最後結束回合。
  * 召喚先寫入上場、再寫入即時效果，效果加的石頭可能在按結束時才超量，此時丟掉超量再按一次。
  */
-export async function actionTurn(page: Page, request: APIRequestContext, gameId: string, playerId: string, before: string): Promise<number> {
+export async function actionTurn(pages: Record<string, Page>, request: APIRequestContext, gameId: string, playerId: string, before: string): Promise<number> {
+  const page = pages[playerId]
   const area = page.getByTestId('players-field-area')
   const sell = area.getByTitle(/^賣掉換/)
   const toHand = area.getByTitle('加入手牌')
@@ -309,6 +311,7 @@ export async function actionTurn(page: Page, request: APIRequestContext, gameId:
     if (mayChoose) await resolveChoice(page)
     await expect.poll(async () => (await fetchRoom(request, gameId)).players[playerId].hand ?? []).not.toContain(affordable)
     summoned = 1
+    await settleHunterDiscard(pages, request, gameId)
     await closeScoreModal(page)
     if ((await fetchRoom(request, gameId)).resolutionState?.genie?.playerId === playerId) {
       for (let i = 0; i < 20 && (await processNextResolutionCard(page, request, gameId, playerId)); i++);
@@ -321,6 +324,16 @@ export async function actionTurn(page: Page, request: APIRequestContext, gameId:
     await page.getByTitle('結束你的回合').click()
   }
   return summoned
+}
+
+/** 獵人等待被指定的玩家選牌時，在被指定玩家的畫面選第一張並確認，等到等待解除。 */
+export async function settleHunterDiscard(pages: Record<string, Page>, request: APIRequestContext, gameId: string): Promise<void> {
+  const wait = (await fetchRoom(request, gameId)).hunterDiscard
+  if (!wait) return
+  const modal = pages[wait.targetPlayerId].getByTestId('hunter-discard-modal')
+  await modal.locator('[data-testid^="hunter-discard-option-"]').first().click()
+  await modal.getByTestId('hunter-discard-confirm').click()
+  await expect.poll(async () => (await fetchRoom(request, gameId)).hunterDiscard ?? null).toBeNull()
 }
 
 /** 處理一張未處理的結算牌，回傳是否還有；處理後可能有別張牌變得能發動，所以每張都重讀資料庫。 */
@@ -372,7 +385,7 @@ export async function playStep(pages: Record<string, Page>, request: APIRequestC
   let artifactId: string | undefined
   if (choosingArtifact) artifactId = await artifactTurn(page, room, playerId)
   else if (room.status === 'HUNTING') await huntTurn(page, request, gameId, before)
-  if (room.status === 'ACTION') summoned = await actionTurn(page, request, gameId, playerId, before)
+  if (room.status === 'ACTION') summoned = await actionTurn(pages, request, gameId, playerId, before)
   if (room.status === 'RESOLUTION') await resolutionTurn(page, request, gameId, playerId, before)
   if (!(await turnChanged(request, gameId, before, 15_000))) {
     await shot(page, `stuck-${room.status}-round${room.currentRound}`)

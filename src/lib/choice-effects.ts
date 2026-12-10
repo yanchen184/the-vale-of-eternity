@@ -2,7 +2,7 @@
  * 需要玩家選擇的卡牌效果：由呼叫端傳入選擇，這裡驗證並算出結果。
  * 牌面依據：The Vale of Eternity Wiki（wiki.gg）的 Korean Cards 列表。
  */
-import { Element, StoneType } from '@/types/cards'
+import { Element, ELEMENT_NAMES_TW, StoneType } from '@/types/cards'
 import type { StoneCounts } from '@/lib/stone-payment'
 import {
   AUTO_ACTIVE_CARD_IDS,
@@ -31,6 +31,8 @@ export interface ChoiceOpponent {
 }
 
 export interface ChoiceContext {
+  /** 正在結算效果的玩家 */
+  playerId?: string
   /** 正在結算效果的這張牌 */
   self: ChoiceCard
   /** 場上的牌，包含 self */
@@ -63,12 +65,13 @@ export interface ChoiceResult {
   steal?: { playerId: string; points: number }
   /** 由其他玩家棄掉的場上牌 */
   discardFromPlayer?: { playerId: string; cardIds: string[] }
+  /** 獵人：被指定的玩家場上有 2 張以上符合的牌，由該玩家自己選 1 張棄掉 */
+  hunterDiscard?: { playerId: string; candidateIds: string[] }
   /** 精靈 A005：發動場上所有可發動的結算效果 */
   activateAll?: boolean
 }
 
-/** players：自己與所有對手的場上牌 */
-export type ChoiceSource = 'hand' | 'field' | 'discard' | 'players'
+export type ChoiceSource = 'hand' | 'field' | 'discard'
 
 /** 選牌類效果：從哪裡選、可選哪些、張數範圍。 */
 export interface CardChoiceSpec {
@@ -151,9 +154,16 @@ export const CARD_CHOICE_SPECS: Readonly<Record<string, CardChoiceSpec>> = {
   D007: { source: 'field', min: 1, max: 1, eligible: isOther },
   A008: { source: 'field', min: 1, max: 1, eligible: copyableActive },
   D008: { source: 'field', min: 1, max: 1, eligible: copyableInstant },
-  ...Object.fromEntries(Object.entries(HUNTER_TARGET_ELEMENTS).map(([id, element]) => [id, {
-    source: 'players', min: 1, max: 1, eligible: (card: ChoiceCard, ctx: ChoiceContext) => isOther(card, ctx) && card.element === element,
-  } satisfies CardChoiceSpec])),
+}
+
+/** 獵人能指定的玩家（含自己）與各自場上符合屬性的牌；沒有符合的牌的玩家不列入。 */
+export function hunterTargetPlayers(cardId: string, ctx: ChoiceContext): ChoiceOpponent[] {
+  const element = HUNTER_TARGET_ELEMENTS[cardId]
+  if (element === undefined) return []
+  const own = ctx.field.filter(card => isOther(card, ctx) && card.element === element)
+  const others = ctx.opponents.map(o => ({ ...o, field: (o.field ?? []).filter(card => card.element === element) }))
+  return [{ playerId: ctx.playerId ?? '', score: ctx.score, field: own }, ...others]
+    .filter(p => p.field.length > 0)
 }
 
 /** 召喚時要玩家選擇的即時效果 */
@@ -178,10 +188,6 @@ function cardsIn(source: ChoiceSource, ctx: ChoiceContext): readonly ChoiceCard[
     case 'hand': return ctx.hand
     case 'field': return ctx.field
     case 'discard': return ctx.discard
-    case 'players': return [
-      ...ctx.field,
-      ...ctx.opponents.flatMap(o => (o.field ?? []).map(card => ({ ...card, ownerId: o.playerId }))),
-    ]
   }
 }
 
@@ -196,6 +202,7 @@ export function choiceEffectAvailable(cardId: string, ctx: ChoiceContext): boole
   if (cardId === 'D008' && hasUncopyableInstant(ctx)) return true
   const spec = CARD_CHOICE_SPECS[cardId]
   if (spec) return choiceTargets(cardId, ctx).length >= spec.min
+  if (HUNTER_TARGET_ELEMENTS[cardId] !== undefined) return hunterTargetPlayers(cardId, ctx).length > 0
   switch (cardId) {
     case 'W007': return held(ctx.stones, StoneType.THREE) > 0 || held(ctx.stones, StoneType.SIX) > 0
     case 'E003': return ctx.opponents.length > 0
@@ -220,7 +227,7 @@ export function zoneChoiceContext(
   selfId: string,
   zones: ChoiceZones,
   cardOf: ChoiceCardLookup,
-  rest: Partial<Pick<ChoiceContext, 'stones' | 'score' | 'opponents'>> = {}
+  rest: Partial<Pick<ChoiceContext, 'playerId' | 'stones' | 'score' | 'opponents'>> = {}
 ): ChoiceContext | null {
   const self = cardOf(selfId)
   if (!self) return null
@@ -231,6 +238,7 @@ export function zoneChoiceContext(
   const fieldOf = (playerId: string) => zones.others?.find(o => o.playerId === playerId)?.field
   const opponents = rest.opponents ?? (zones.others ?? []).map(o => ({ playerId: o.playerId, score: 0 }))
   return {
+    ...(rest.playerId === undefined ? {} : { playerId: rest.playerId }),
     self,
     field: lookup(zones.field),
     hand: lookup(zones.hand),
@@ -259,7 +267,8 @@ export function instantChoiceAvailable(selfId: string, zones: ChoiceZones, cardO
 export type ChoicePrompt =
   | { kind: 'cards'; source: ChoiceSource; targets: ChoiceCard[]; min: number; max: number }
   | { kind: 'option'; options: string[]; count: 1 | 2 }
-  | { kind: 'player'; players: ChoiceOpponent[] }
+  /** element：獵人，玩家選好後由被指定的玩家棄掉場上 1 張該屬性的牌 */
+  | { kind: 'player'; players: ChoiceOpponent[]; element?: Element }
 
 export function choicePrompt(cardId: string, ctx: ChoiceContext): ChoicePrompt | null {
   if (!choiceEffectAvailable(cardId, ctx)) return null
@@ -279,7 +288,10 @@ export function choicePrompt(cardId: string, ctx: ChoiceContext): ChoicePrompt |
     case 'W010': return { kind: 'option', options: [...HYDRA_OPTIONS], count: 2 }
     case 'E007': return { kind: 'option', options: BASILISK_OPTIONS.filter(o => BASILISK[o].lose <= ctx.score), count: 1 }
     case 'E003': return { kind: 'player', players: [...ctx.opponents] }
-    default: return null
+    default:
+      return HUNTER_TARGET_ELEMENTS[cardId] === undefined
+        ? null
+        : { kind: 'player', players: hunterTargetPlayers(cardId, ctx), element: HUNTER_TARGET_ELEMENTS[cardId] }
   }
 }
 
@@ -449,6 +461,30 @@ function resolveCopy(cardId: string, ctx: ChoiceContext, choice: EffectChoice): 
   return withLeadingDetail({ ...b.build(), outcome }, label)
 }
 
+/** 獵人：只有 1 張符合的牌時直接棄掉；2 張以上時交給被指定的玩家自己選。 */
+function resolveHunter(cardId: string, ctx: ChoiceContext, c: EffectChoice, b: Builder): ChoiceResult {
+  const target = hunterTargetPlayers(cardId, ctx).find(p => p.playerId === c.targetPlayerId)
+  if (!target) throw new Error(`請選擇場上有${ELEMENT_NAMES_TW[HUNTER_TARGET_ELEMENTS[cardId]]}屬性牌的玩家`)
+  const candidates = target.field ?? []
+  const isSelf = target.playerId === (ctx.playerId ?? '')
+  if (candidates.length > 1) {
+    const result = b.build()
+    return {
+      ...result,
+      hunterDiscard: { playerId: target.playerId, candidateIds: candidates.map(card => card.instanceId) },
+      outcome: { ...result.outcome, details: [...result.outcome.details, isSelf ? '由自己選擇棄掉的牌' : '由被指定的玩家選擇棄掉的牌'] },
+    }
+  }
+  const [card] = candidates
+  if (isSelf) return b.move('discardFromField', [card.instanceId], `棄掉自己場上的 ${card.name}`).build()
+  const result = b.build()
+  return {
+    ...result,
+    discardFromPlayer: { playerId: target.playerId, cardIds: [card.instanceId] },
+    outcome: { ...result.outcome, details: [...result.outcome.details, `對手棄掉場上的 ${card.name}`] },
+  }
+}
+
 /** 驗證選擇並算出效果結果；選擇不合法或效果無法執行時拋錯。 */
 export function resolveChoiceEffect(cardId: string, ctx: ChoiceContext, choice: EffectChoice | undefined): ChoiceResult {
   if (!choiceEffectAvailable(cardId, ctx)) throw new Error('目前無法完整執行這張牌的效果')
@@ -520,16 +556,7 @@ export function resolveChoiceEffect(cardId: string, ctx: ChoiceContext, choice: 
     case 'D004':
     case 'D005':
     case 'D006': {
-      const [target] = pickCards(cardId, ctx, c)
-      if (!target.ownerId) {
-        return b.move('discardFromField', [target.instanceId], `棄掉自己場上的 ${target.name}`).build()
-      }
-      const result = b.build()
-      return {
-        ...result,
-        discardFromPlayer: { playerId: target.ownerId, cardIds: [target.instanceId] },
-        outcome: { ...result.outcome, details: [...result.outcome.details, `對手棄掉場上的 ${target.name}`] },
-      }
+      return resolveHunter(cardId, ctx, c, b)
     }
     default:
       throw new Error('這張牌沒有需要選擇的效果')
