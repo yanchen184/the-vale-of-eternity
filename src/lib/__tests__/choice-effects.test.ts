@@ -259,7 +259,7 @@ describe('獵人：指定玩家棄掉場上 1 張指定屬性的牌', () => {
     for (const id of Object.keys(hunters)) expect(CHOICE_INSTANT_CARD_IDS).toContain(id)
   })
 
-  it('可選自己與所有對手場上符合屬性的牌；選對手的牌時由該玩家棄掉', () => {
+  it('召喚者只選玩家：可選場上有該屬性牌的自己或對手，只列出該屬性的牌', () => {
     for (const [id, element] of Object.entries(hunters)) {
       const self = card('self', id, Element.WATER, 9)
       const mine = own('m1', element)
@@ -267,20 +267,53 @@ describe('獵人：指定玩家棄掉場上 1 張指定屬性的牌', () => {
       const p1Card = theirs('p1c', element, 'p1')
       const c = ctx({
         self,
+        playerId: 'p0',
+        score: 3,
         field: [self, mine, own('m2', other)],
         opponents: [
-          { playerId: 'p1', score: 0, field: [p1Card, theirs('p1x', other, 'p1')] },
-          { playerId: 'p2', score: 0, field: [] },
+          { playerId: 'p1', score: 5, field: [p1Card, theirs('p1x', other, 'p1')] },
+          { playerId: 'p2', score: 0, field: [theirs('p2x', other, 'p2')] },
         ],
       })
-      expect(choicePrompt(id, c)).toMatchObject({ kind: 'cards', source: 'players', min: 1, max: 1, targets: [mine, p1Card] })
-      const theirsResult = resolveChoiceEffect(id, c, { cardIds: ['p1c'] })
-      expect([theirsResult.discardFromPlayer, theirsResult.discardFromField]).toEqual([{ playerId: 'p1', cardIds: ['p1c'] }, []])
-      const ownResult = resolveChoiceEffect(id, c, { cardIds: ['m1'] })
-      expect([ownResult.discardFromPlayer, ownResult.discardFromField]).toEqual([undefined, ['m1']])
-      expect(() => resolveChoiceEffect(id, c, { cardIds: ['p1x'] })).toThrow('不符合效果條件')
-      expect(() => resolveChoiceEffect(id, c, {})).toThrow('請選擇 1 張牌')
+      expect(choicePrompt(id, c)).toEqual({
+        kind: 'player',
+        players: [
+          { playerId: 'p0', score: 3, field: [mine] },
+          { playerId: 'p1', score: 5, field: [p1Card] },
+        ],
+      })
+      expect(() => resolveChoiceEffect(id, c, { targetPlayerId: 'p2' })).toThrow('請選擇場上有')
+      expect(() => resolveChoiceEffect(id, c, {})).toThrow('請選擇場上有')
     }
+  })
+
+  it('被指定的玩家該屬性牌只有 1 張時直接棄掉；指定自己時棄自己場上的牌', () => {
+    const self = card('self', 'W011', Element.WATER, 9)
+    const c = ctx({
+      self,
+      playerId: 'p0',
+      field: [self, own('m1', Element.DRAGON)],
+      opponents: [{ playerId: 'p1', score: 0, field: [theirs('p1c', Element.DRAGON, 'p1')] }],
+    })
+    const theirsResult = resolveChoiceEffect('W011', c, { targetPlayerId: 'p1' })
+    expect([theirsResult.discardFromPlayer, theirsResult.discardFromField, theirsResult.hunterDiscard])
+      .toEqual([{ playerId: 'p1', cardIds: ['p1c'] }, [], undefined])
+    const ownResult = resolveChoiceEffect('W011', c, { targetPlayerId: 'p0' })
+    expect([ownResult.discardFromPlayer, ownResult.discardFromField, ownResult.hunterDiscard]).toEqual([undefined, ['m1'], undefined])
+  })
+
+  it('被指定的玩家該屬性牌有 2 張以上時不替他選，交給該玩家自己選', () => {
+    const self = card('self', 'D004', Element.WATER, 9)
+    const c = ctx({
+      self,
+      playerId: 'p0',
+      field: [self, own('m1', Element.FIRE), own('m2', Element.FIRE)],
+      opponents: [{ playerId: 'p1', score: 0, field: [theirs('a', Element.FIRE, 'p1'), theirs('b', Element.FIRE, 'p1'), theirs('c', Element.WIND, 'p1')] }],
+    })
+    const result = resolveChoiceEffect('D004', c, { targetPlayerId: 'p1' })
+    expect([result.discardFromPlayer, result.discardFromField, result.hunterDiscard])
+      .toEqual([undefined, [], { playerId: 'p1', candidateIds: ['a', 'b'] }])
+    expect(resolveChoiceEffect('D004', c, { targetPlayerId: 'p0' }).hunterDiscard).toEqual({ playerId: 'p0', candidateIds: ['m1', 'm2'] })
   })
 
   it('所有玩家場上都沒有符合屬性的牌時不能召喚', () => {
