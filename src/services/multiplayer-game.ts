@@ -7,6 +7,7 @@ console.log('[services/multiplayer-game.ts] v4.27.0 loaded')
 
 import { ref, set, get, update, onValue, off, runTransaction, type TransactionResult } from '@/lib/db'
 import { database } from '@/lib/database'
+import { GAME_CONFIG } from '@/data/constants'
 import { getAllBaseCards, getBaseCardById } from '@/data/cards'
 import { DLC_CARDS_BY_ID } from '@/data/dlc-cards'
 import type { CardInstance, CardTemplate } from '@/types/cards'
@@ -234,6 +235,9 @@ export interface GameRoom {
     genie?: { playerId: string; sourceId: string }
   }
 
+  /** 獵人：被指定的玩家場上有 2 張以上符合的牌，等他選 1 張棄掉；deadline 到期自動棄第一張 */
+  hunterDiscard?: HunterDiscardState | null
+
   // UI state synchronization
   showScoreModal?: boolean  // Synchronized modal state controlled by current turn player
 
@@ -270,6 +274,21 @@ export interface GameRoom {
   /** 遊戲結束後有人按「再來一局」開的新房 */
   rematch?: { gameId: string; roomCode: string }
 }
+
+export interface HunterDiscardState {
+  /** 召喚獵人的玩家 */
+  playerId: string
+  /** 被指定、要選牌棄掉的玩家 */
+  targetPlayerId: string
+  /** 獵人的牌實例 ID */
+  sourceId: string
+  candidateIds: string[]
+  /** 毫秒時間戳 */
+  deadline: number
+}
+
+/** 獵人等待被指定的玩家選牌的秒數 */
+export const HUNTER_DISCARD_TIMEOUT_MS = GAME_CONFIG.TURN_TIME_LIMIT * 1000
 
 export interface CardInstanceData extends Omit<CardInstance, 'effects'> {
   // Simplified for Firebase storage
@@ -512,6 +531,7 @@ export function playerChoiceContext(
     { hand: zones?.hand ?? idsOf(player.hand), field: zones?.field ?? idsOf(player.field), discard: idsOf(game.discardIds), others },
     choiceCardLookup(game.cards),
     {
+      playerId,
       stones: player.stones ?? {},
       score: player.score || 0,
       opponents: idsOf(game.playerIds)
@@ -587,6 +607,77 @@ function applyChoiceResult(
   }
   applyEffectOutcome(game, player, playerId, cardInstanceId, result.outcome, kind)
   if (result.activateAll) startGenie(game, player, playerId, cardInstanceId)
+  if (result.hunterDiscard) startHunterDiscard(game, playerId, cardInstanceId, result.hunterDiscard)
+}
+
+/** 獵人：等被指定的玩家選牌。同一個動作內已有獵人在等時，這次直接棄第一張。 */
+function startHunterDiscard(
+  game: ResolutionEntryGame,
+  playerId: string,
+  sourceId: string,
+  { playerId: targetPlayerId, candidateIds }: { playerId: string; candidateIds: string[] }
+): void {
+  if (game.hunterDiscard) {
+    discardHunterTarget(game, targetPlayerId, candidateIds[0], sourceId, '同時有其他獵人在等待，自動棄掉')
+    return
+  }
+  game.hunterDiscard = { playerId, targetPlayerId, sourceId, candidateIds, deadline: Date.now() + HUNTER_DISCARD_TIMEOUT_MS }
+}
+
+/** 被指定的玩家棄掉場上的 cardInstanceId，寫入行動紀錄。 */
+function discardHunterTarget(game: ResolutionEntryGame, targetPlayerId: string, cardInstanceId: string, sourceId: string, verb: string): void {
+  const victim = game.players?.[targetPlayerId]
+  if (!victim) throw new Error('Player not found')
+  victim.field = (Array.isArray(victim.field) ? victim.field : []).filter(id => id !== cardInstanceId)
+  discardCards(game, [cardInstanceId])
+  const cards = game.cards ?? {}
+  const nameOf = (id: string) => {
+    const template = templateOf(cards[id]?.cardId ?? '')
+    return template?.nameTw || template?.name || '卡片'
+  }
+  const now = Date.now()
+  game.actionLog = [...(game.actionLog ?? []), {
+    id: `${now}_${targetPlayerId}_hunter_${cardInstanceId}`,
+    timestamp: now,
+    round: game.currentRound,
+    playerId: targetPlayerId,
+    playerName: victim.name || '未知玩家',
+    action: 'discard',
+    cardName: nameOf(cardInstanceId),
+    details: `${nameOf(sourceId)}：${verb}場上的 ${nameOf(cardInstanceId)}`,
+  }]
+}
+
+/** 被指定的玩家選好要棄掉的牌。 */
+function applyHunterDiscard(game: ResolutionEntryGame, playerId: string, cardInstanceId: string): void {
+  const waiting = game.hunterDiscard
+  if (!waiting) throw new Error('沒有等待中的獵人棄牌')
+  if (waiting.targetPlayerId !== playerId) throw new Error('只有被指定的玩家可以選擇棄牌')
+  const field = game.players?.[playerId]?.field ?? []
+  if (!waiting.candidateIds.includes(cardInstanceId) || !field.includes(cardInstanceId)) {
+    throw new Error('請選擇場上符合屬性的牌')
+  }
+  discardHunterTarget(game, playerId, cardInstanceId, waiting.sourceId, '選擇棄掉')
+  game.hunterDiscard = null
+}
+
+/** 獵人等待到期（被指定的玩家逾時或斷線）時，棄掉第一張仍在場上的候選牌；未到期回傳 false。 */
+function applyHunterTimeout(game: ResolutionEntryGame, now: number): boolean {
+  const waiting = game.hunterDiscard
+  if (!waiting || now < waiting.deadline) return false
+  const field = game.players?.[waiting.targetPlayerId]?.field ?? []
+  const first = waiting.candidateIds.find(id => field.includes(id))
+  if (first) discardHunterTarget(game, waiting.targetPlayerId, first, waiting.sourceId, '逾時，自動棄掉')
+  game.hunterDiscard = null
+  return true
+}
+
+/** 等待獵人棄牌時，其他遊戲動作都要擋下。 */
+export function assertNoHunterWait(game: { hunterDiscard?: HunterDiscardState | null; players?: Record<string, PlayerState> }): void {
+  const waiting = game.hunterDiscard
+  if (!waiting) return
+  const name = game.players?.[waiting.targetPlayerId]?.name || '被指定的玩家'
+  throw new Error(`等待 ${name} 選擇獵人要棄掉的牌`)
 }
 
 /**
@@ -875,6 +966,7 @@ function currentActingPlayer(game: ResolutionEntryGame, playerId: string): Playe
   if (game.status === 'ACTION' && game.resolutionState?.genie?.playerId === playerId) {
     throw new Error('請先處理精靈發動的結算效果')
   }
+  assertNoHunterWait(game)
   return player
 }
 
@@ -1879,6 +1971,29 @@ export class MultiplayerGameService {
     if (!result.committed) {
       throw new Error('Game not found')
     }
+  }
+
+  /** 獵人：被指定的玩家選擇要棄掉的場上牌。 */
+  async resolveHunterDiscard(gameId: string, playerId: string, cardInstanceId: string): Promise<void> {
+    const result = await runGuardedTransaction(`games/${gameId}`, (game: ResolutionEntryGame | null) => {
+      if (!game) return game
+      applyHunterDiscard(game, playerId, cardInstanceId)
+      return game
+    })
+    if (!result.committed) {
+      throw new Error('Game not found')
+    }
+  }
+
+  /** 獵人等待到期時自動棄第一張；回傳是否已處理（未到期或沒有等待時為 false）。 */
+  async expireHunterDiscard(gameId: string, now: number = Date.now()): Promise<boolean> {
+    let expired = false
+    await runGuardedTransaction(`games/${gameId}`, (game: ResolutionEntryGame | null) => {
+      if (!game) return game
+      expired = applyHunterTimeout(game, now)
+      return expired ? game : undefined
+    })
+    return expired
   }
 
   /**

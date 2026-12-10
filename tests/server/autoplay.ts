@@ -114,6 +114,7 @@ export async function playAction(gameId: string, playerId: string, round: number
     if (!pick) break
     const plan = planFor(pick)!
     await service.tameCard(gameId, playerId, pick, plan.freeSummon, plan.effectChoices)
+    await settleHunterDiscard(gameId)
     tamed.push(pick)
     if ((await readGame(gameId)).resolutionState?.genie?.playerId === playerId) await processPending(gameId, playerId)
     discarded += await discardExcessStones(gameId, playerId)
@@ -175,6 +176,15 @@ export async function playToEnd(
   return { game, log }
 }
 
+/** 獵人等待被指定的玩家選牌時，由被指定的玩家棄掉第一張還在場上的候選牌。 */
+async function settleHunterDiscard(gameId: string): Promise<void> {
+  const wait = (await readGame(gameId)).hunterDiscard
+  if (!wait) return
+  const field = (await readPlayer(gameId, wait.targetPlayerId)).field ?? []
+  const pick = wait.candidateIds.find(id => field.includes(id)) ?? wait.candidateIds[0]
+  await service.resolveHunterDiscard(gameId, wait.targetPlayerId, pick)
+}
+
 /** 依序發動 playerId 待處理的結算效果（結算階段，或行動階段精靈發動時）。 */
 async function processPending(gameId: string, playerId: string): Promise<void> {
   const skipped: string[] = []
@@ -188,7 +198,10 @@ async function processPending(gameId: string, playerId: string): Promise<void> {
     const activate = choice !== undefined || !CHOICE_ACTIVE_CARD_IDS.includes(templateOf(next)?.id ?? '')
     // 結算階段不發動的牌不會標成已處理，略過即可
     if (!activate && game.status === 'RESOLUTION') skipped.push(next)
-    else await service.processResolutionCard(gameId, playerId, next, activate, choice)
+    else {
+      await service.processResolutionCard(gameId, playerId, next, activate, choice)
+      await settleHunterDiscard(gameId)
+    }
   }
 }
 

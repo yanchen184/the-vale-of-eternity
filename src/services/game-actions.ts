@@ -3,14 +3,17 @@
  * player：playerId 參數的位置，伺服器要求它等於呼叫者的 uid；null 表示沒有 playerId 參數。
  * room：第一個參數是 gameId，伺服器要求呼叫者已是該房間的玩家。
  * name：玩家名稱參數的位置；大廳帳號呼叫時，伺服器改用 token 內的大廳暱稱。
+ * hunterWait：等待獵人棄牌時仍可執行（選牌本身與不影響對局的畫面動作）。
  */
 export interface GameActionSpec {
   player: number | null
   room: boolean
   name?: number
+  hunterWait?: true
 }
 
 const own = { player: 1, room: true } as const
+const ownDuringHunterWait = { ...own, hunterWait: true } as const
 
 export const GAME_ACTIONS = {
   createRoom: { player: 0, room: false, name: 1 },
@@ -33,11 +36,12 @@ export const GAME_ACTIONS = {
   drawCardFromDeck: own,
   passTurn: own,
   processResolutionCard: own,
+  resolveHunterDiscard: ownDuringHunterWait,
   finishResolution: own,
   takeCoinFromBank: own,
   returnCoinToBank: own,
   toggleZoneBonus: own,
-  changePlayerColor: own,
+  changePlayerColor: ownDuringHunterWait,
   selectArtifact: own,
   confirmArtifactSelection: own,
   selectSevenLeagueBootsCard: own,
@@ -47,11 +51,11 @@ export const GAME_ACTIONS = {
   executePiedPiperPipe: own,
   executePhilosopherStone: own,
   useArtifact: own,
-  addActionLog: { ...own, name: 2 },
-  setScoreModalVisible: own,
-  triggerLightningEffect: { player: null, room: true },
-  clearLightningEffect: { player: null, room: true },
-  clearScoreGainEffect: { player: null, room: true },
+  addActionLog: { ...ownDuringHunterWait, name: 2 },
+  setScoreModalVisible: ownDuringHunterWait,
+  triggerLightningEffect: { player: null, room: true, hunterWait: true },
+  clearLightningEffect: { player: null, room: true, hunterWait: true },
+  clearScoreGainEffect: { player: null, room: true, hunterWait: true },
 } as const satisfies Record<string, GameActionSpec>
 
 export type GameActionName = keyof typeof GAME_ACTIONS

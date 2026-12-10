@@ -101,15 +101,17 @@ export function firstChoice(cardId: string, ctx: ChoiceContext | null): EffectCh
   if (!prompt) return undefined
   switch (prompt.kind) {
     case 'cards': {
-      // 獵人優先棄對手的牌
-      const targets = prompt.source === 'players' ? [...prompt.targets].sort((x, y) => Number(!x.ownerId) - Number(!y.ownerId)) : prompt.targets
-      const cardIds = targets.slice(0, prompt.min).map(c => c.instanceId)
+      const cardIds = prompt.targets.slice(0, prompt.min).map(c => c.instanceId)
       if (!COPY_CARD_IDS.includes(cardId) || cardIds.length === 0) return { cardIds }
       const copy = copiedChoicePrompt(cardId, ctx, cardIds[0]) && firstChoice(
         ctx.field.find(c => c.instanceId === cardIds[0])!.cardId, ctx)
       return copy ? { cardIds, copy } : { cardIds }
     }
-    case 'player': return { targetPlayerId: prompt.players[0].playerId }
+    case 'player': {
+      // 獵人優先指定對手，沒有對手可指定才指定自己
+      const target = prompt.players.find(p => p.playerId !== ctx.playerId) ?? prompt.players[0]
+      return { targetPlayerId: target.playerId }
+    }
     case 'option': return prompt.count === 1 ? { option: prompt.options[0] } : { options: prompt.options.slice(0, 2) }
   }
 }

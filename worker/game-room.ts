@@ -2,6 +2,7 @@
  * 全部對局共用一個 Durable Object：資料存在它的 SQLite（nodes 表，一列是一個 games/<id> 或 roomCodes/<code>），
  * 用戶端以 WebSocket 連線，第一則訊息必須是大廳票證（hello），驗過且 jti 沒用過才能動作、讀取、訂閱。
  * WebSocket 走 Hibernation API；每條連線的帳號與訂閱存在 attachment，喚醒後照樣可用。
+ * 獵人等待被指定的玩家選牌時，到期時間存在 deadlines 表，用 Durable Object alarm 到期自動棄牌。
  */
 import { DurableObject } from 'cloudflare:workers'
 import { MemoryBackend, type Persistence } from '@/lib/db-memory'
@@ -46,6 +47,7 @@ export class GameRoom extends DurableObject<Env> {
     super(ctx, env)
     const sql = ctx.storage.sql
     sql.exec('CREATE TABLE IF NOT EXISTS nodes (key TEXT PRIMARY KEY, json TEXT NOT NULL)')
+    sql.exec('CREATE TABLE IF NOT EXISTS deadlines (game_id TEXT PRIMARY KEY, at INTEGER NOT NULL)')
     const persistence: Persistence = {
       load: key => {
         const row = sql.exec<{ json: string }>('SELECT json FROM nodes WHERE key = ?', key).toArray()[0]
@@ -99,6 +101,8 @@ export class GameRoom extends DurableObject<Env> {
         // 先推送訂閱的新值再回覆結果：用戶端收到結果時，畫面上的資料已包含這次動作
         this.broadcast()
         this.send(socket, { type: 'result', id, ...reply })
+        const gameId = Array.isArray(message.args) ? message.args[0] : undefined
+        if (typeof gameId === 'string') await this.syncDeadline(gameId)
         return
       }
       case 'get':
@@ -119,6 +123,37 @@ export class GameRoom extends DurableObject<Env> {
       default:
         return this.fail(socket, '不支援的訊息')
     }
+  }
+
+  /** 依 gameId 目前的獵人等待更新 deadlines 表，並把 alarm 排到最早的到期時間。 */
+  private async syncDeadline(gameId: string): Promise<void> {
+    const sql = this.ctx.storage.sql
+    const at = this.server.hunterDeadline(gameId)
+    if (at === null) sql.exec('DELETE FROM deadlines WHERE game_id = ?', gameId)
+    else sql.exec('INSERT OR REPLACE INTO deadlines (game_id, at) VALUES (?, ?)', gameId, at)
+    await this.scheduleAlarm()
+  }
+
+  private async scheduleAlarm(): Promise<void> {
+    const row = this.ctx.storage.sql.exec<{ at: number | null }>('SELECT MIN(at) AS at FROM deadlines').toArray()[0]
+    if (row?.at == null) await this.ctx.storage.deleteAlarm()
+    else await this.ctx.storage.setAlarm(row.at)
+  }
+
+  /** 到期的獵人等待：被指定的玩家逾時或斷線，自動棄第一張候選牌。 */
+  async alarm(): Promise<void> {
+    const now = Date.now()
+    const due = this.ctx.storage.sql
+      .exec<{ game_id: string }>('SELECT game_id FROM deadlines WHERE at <= ?', now)
+      .toArray()
+    for (const { game_id: gameId } of due) {
+      await this.server.expireHunterDiscard(gameId, now)
+      const at = this.server.hunterDeadline(gameId)
+      if (at === null) this.ctx.storage.sql.exec('DELETE FROM deadlines WHERE game_id = ?', gameId)
+      else this.ctx.storage.sql.exec('INSERT OR REPLACE INTO deadlines (game_id, at) VALUES (?, ?)', gameId, at)
+    }
+    if (due.length > 0) this.broadcast()
+    await this.scheduleAlarm()
   }
 
   private async hello(socket: WebSocket, attachment: Attachment, ticket: unknown): Promise<void> {

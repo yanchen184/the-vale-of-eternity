@@ -5,6 +5,9 @@
 import { describe, expect, it } from 'vitest'
 import { multiplayerGameService as service } from './service'
 import { arrange, finishHunting, instanceOf, readGame, readPlayer, startRoom } from './helpers'
+import { server } from './harness'
+
+const expireHunterDiscard = (gameId: string, now: number) => server.expireHunterDiscard(gameId, now)
 
 interface CardState { location?: string; ownerId?: string }
 const readCards = async (gameId: string) =>
@@ -171,7 +174,7 @@ describe('結算時選擇的結算效果', () => {
     expect((await readPlayer(gameId, 'p0')).stones.THREE).toBe(1)
   })
 
-  it('CHOICE-11 W011 指定對手棄掉場上 1 張龍屬性牌並得 7 分；場上沒有龍時不能召喚', async () => {
+  it('CHOICE-11 W011 召喚者指定對手；對手只有 1 張龍時直接棄掉並得 7 分；場上沒有龍時不能召喚', async () => {
     const lonely = await arrangeSummon([], ['W011'], { ONE: 1, THREE: 1 })
     await arrange(lonely.gameId, { 'players/p1/field': null })
     await expect(service.tameCard(lonely.gameId, 'p0', lonely.hand[0])).rejects.toThrow('無法完整執行')
@@ -180,13 +183,74 @@ describe('結算時選擇的結算效果', () => {
     const dragon = await instanceOf(gameId, 'D002')
     await arrange(gameId, { 'players/p1/field': [dragon], [`cards/${dragon}/location`]: 'FIELD', [`cards/${dragon}/ownerId`]: 'p1' })
     const { score } = await readPlayer(gameId, 'p0')
-    await expect(service.tameCard(gameId, 'p0', w011, undefined, { [w011]: { cardIds: [w011] } })).rejects.toThrow('不符合效果條件')
+    await expect(service.tameCard(gameId, 'p0', w011, undefined, { [w011]: { targetPlayerId: 'p0' } })).rejects.toThrow('請選擇場上有')
 
-    await service.tameCard(gameId, 'p0', w011, undefined, { [w011]: { cardIds: [dragon] } })
+    await service.tameCard(gameId, 'p0', w011, undefined, { [w011]: { targetPlayerId: 'p1' } })
     expect((await readPlayer(gameId, 'p0')).score).toBe(score + 7)
     expect((await readPlayer(gameId, 'p1')).field ?? []).toEqual([])
     const { cards, discardIds } = await readCards(gameId)
     expect([discardIds, cards[dragon].location]).toEqual([expect.arrayContaining([dragon]), 'DISCARD'])
+    expect((await readGame(gameId)).hunterDiscard).toBeUndefined()
+    await service.passTurn(gameId, 'p0')
+  })
+
+  /** p0 手上有 W011，p1 場上有兩張龍。 */
+  async function arrangeHunterWait() {
+    const { gameId, hand: [w011] } = await arrangeSummon([], ['W011'], { ONE: 1, THREE: 1 })
+    const dragons = [await instanceOf(gameId, 'D002'), await instanceOf(gameId, 'D008')]
+    await arrange(gameId, {
+      'players/p1/field': dragons,
+      ...Object.fromEntries(dragons.flatMap(id => [[`cards/${id}/location`, 'FIELD'], [`cards/${id}/ownerId`, 'p1']])),
+    })
+    const before = Date.now()
+    await service.tameCard(gameId, 'p0', w011, undefined, { [w011]: { targetPlayerId: 'p1' } })
+    return { gameId, w011, dragons, before }
+  }
+
+  it('CHOICE-11a 被指定的玩家有 2 張以上時進入等待，由該玩家自己選；等待中召喚者不能行動', async () => {
+    const { gameId, w011, dragons, before } = await arrangeHunterWait()
+    const waiting = (await readGame(gameId)).hunterDiscard
+    expect(waiting).toMatchObject({ playerId: 'p0', targetPlayerId: 'p1', sourceId: w011, candidateIds: dragons })
+    expect(waiting!.deadline).toBeGreaterThanOrEqual(before + 60_000)
+    expect((await readPlayer(gameId, 'p1')).field).toEqual(dragons)
+    await expect(service.passTurn(gameId, 'p0')).rejects.toThrow('等待')
+
+    await expect(service.resolveHunterDiscard(gameId, 'p0', dragons[1])).rejects.toThrow('只有被指定的玩家')
+    const outsider = await instanceOf(gameId, 'F002')
+    await expect(service.resolveHunterDiscard(gameId, 'p1', outsider)).rejects.toThrow('請選擇')
+
+    await service.resolveHunterDiscard(gameId, 'p1', dragons[1])
+    expect((await readPlayer(gameId, 'p1')).field).toEqual([dragons[0]])
+    const { cards } = await readCards(gameId)
+    expect(cards[dragons[1]].location).toBe('DISCARD')
+    expect((await readGame(gameId)).hunterDiscard).toBeUndefined()
+    await expect(service.resolveHunterDiscard(gameId, 'p1', dragons[0])).rejects.toThrow('沒有')
+    await service.passTurn(gameId, 'p0')
+  })
+
+  it('CHOICE-11b 被指定的玩家逾時（含斷線）時自動棄第一張，未到期不動', async () => {
+    const { gameId, dragons } = await arrangeHunterWait()
+    const { deadline } = (await readGame(gameId)).hunterDiscard!
+    expect(await expireHunterDiscard(gameId, deadline - 1)).toBe(false)
+    expect((await readPlayer(gameId, 'p1')).field).toEqual(dragons)
+
+    expect(await expireHunterDiscard(gameId, deadline)).toBe(true)
+    expect((await readPlayer(gameId, 'p1')).field).toEqual([dragons[1]])
+    expect((await readCards(gameId)).cards[dragons[0]].location).toBe('DISCARD')
+    expect((await readGame(gameId)).hunterDiscard).toBeUndefined()
+    expect(server.hunterDeadline(gameId)).toBeNull()
+    await service.passTurn(gameId, 'p0')
+  })
+
+  it('CHOICE-11c 指定自己且自己有 2 張以上時，同樣由自己選', async () => {
+    const { gameId, hand: [w011] } = await arrangeSummon(['D002', 'D008'], ['W011'], { ONE: 1, THREE: 1 })
+    const [d002, d008] = (await readPlayer(gameId, 'p0')).field!
+    await arrange(gameId, { 'players/p1/field': null })
+    await service.tameCard(gameId, 'p0', w011, undefined, { [w011]: { targetPlayerId: 'p0' } })
+    expect((await readGame(gameId)).hunterDiscard).toMatchObject({ targetPlayerId: 'p0', candidateIds: [d002, d008] })
+    expect(server.hunterDeadline(gameId)).toEqual(expect.any(Number))
+    await service.resolveHunterDiscard(gameId, 'p0', d008)
+    expect((await readPlayer(gameId, 'p0')).field).toEqual([d002, w011])
   })
 
   it('CHOICE-12 A005 召喚後在行動階段發動場上 W008 的結算效果，處理完前不能結束回合', async () => {

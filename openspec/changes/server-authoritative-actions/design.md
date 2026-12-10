@@ -74,7 +74,7 @@ CI 的 emulator 工作安裝並建置 `functions/` 後兩者都跑。
 
 - 直接寫入模式（現行正式設定）的規則仍允許成員寫入自己的玩家節點，直接改資料庫的分數不會被擋；只有伺服器模式的規則擋得住（SRV-1）。
 - 需要玩家選擇的卡牌效果，其選擇在直接寫入模式下只由玩家端的交易驗證，改過的用戶端可以略過；伺服器模式才由 `gameAction` 驗證（同 SRV-1）。
-- A005、W011、D003～D006 的選擇仍未自動結算，原因見 `openspec/specs/card-effects/spec.md`。
+- W011、D003～D006 被指定的玩家選牌時，等待由 `hunterDiscard` 記錄，逾時由 `worker/game-room.ts` 的 alarm 呼叫 `expireHunterDiscard` 自動棄第一張，規格見 `openspec/specs/card-effects/spec.md`。
 - `takeCoinFromBank`、`returnFieldCardToHand`、`takeCardFromMarketDiscard`、`toggleZoneBonus` 仍是玩家可呼叫的手動功能，伺服器模式也在白名單內：輪到的玩家可以拿石頭到上限、收回場上牌、拿棄牌堆的牌、切換區域加成，伺服器不檢查是否有牌效果允許。區域加成在擴充版規則是由神器購買額外區域，每次付 3、最多兩個（art:3–6、art:19），目前沒有購買流程。
 - `addActionLog`、`triggerLightningEffect` 的顯示文字由用戶端提供，伺服器不檢查內容。
 - 頁面開發測試面板（只在 `npm run dev`）仍直接寫資料庫，伺服器模式不顯示。
